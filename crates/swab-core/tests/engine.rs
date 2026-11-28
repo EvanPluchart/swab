@@ -11,7 +11,17 @@ use swab_core::clean::{check_inside, clean_with};
 use swab_core::scan;
 
 fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec<PathBuf>) -> Rule {
-    Rule { id, name: id, description: "", safety, action, mode, roots, exclude: &[], filter: None }
+    Rule {
+        id,
+        name: id,
+        description: "",
+        safety,
+        action,
+        mode,
+        roots,
+        exclude: &[],
+        filter: None,
+    }
 }
 
 fn write(path: &Path, bytes: usize) {
@@ -30,13 +40,27 @@ fn sizes_count_every_file_once_and_sort_largest_first() {
     write(&root.join("small/a"), 10_000);
     write(&root.join("big/a"), 100_000);
     write(&root.join("big/deep/b"), 100_000);
-    let found = scan::scan(vec![rule("c", Safety::Safe, Action::Delete, Mode::Children, vec![root.clone()])]);
+    let found = scan::scan(vec![rule(
+        "c",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Children,
+        vec![root.clone()],
+    )]);
     let items = &found.categories[0].items;
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].path, root.join("big"));
     // Allocated blocks: at least the bytes written, never wildly more.
-    assert!(items[0].size >= 200_000 && items[0].size < 260_000, "{}", items[0].size);
-    assert!(items[1].size >= 10_000 && items[1].size < 30_000, "{}", items[1].size);
+    assert!(
+        items[0].size >= 200_000 && items[0].size < 260_000,
+        "{}",
+        items[0].size
+    );
+    assert!(
+        items[1].size >= 10_000 && items[1].size < 30_000,
+        "{}",
+        items[1].size
+    );
     assert_eq!(found.categories[0].size(), items[0].size + items[1].size);
 }
 
@@ -47,8 +71,20 @@ fn selection_defaults_from_safety_and_totals_follow_the_ticks() {
     write(&home.path().join("mine/b"), 8192);
     write(&home.path().join("mine/c"), 8192);
     let mut found = scan::scan(vec![
-        rule("safe", Safety::Safe, Action::Delete, Mode::Children, vec![home.path().join("safe")]),
-        rule("mine", Safety::Review, Action::Trash, Mode::Children, vec![home.path().join("mine")]),
+        rule(
+            "safe",
+            Safety::Safe,
+            Action::Delete,
+            Mode::Children,
+            vec![home.path().join("safe")],
+        ),
+        rule(
+            "mine",
+            Safety::Review,
+            Action::Trash,
+            Mode::Children,
+            vec![home.path().join("mine")],
+        ),
     ]);
     let safe = found.categories[0].size();
     assert_eq!(found.categories[0].ticked(), Some(true));
@@ -71,7 +107,13 @@ fn only_ticked_items_are_removed() {
     write(&root.join("keep/a"), 5000);
     write(&root.join("drop/a"), 5000);
     write(&root.join("drop.bin"), 5000);
-    let mut found = scan::scan(vec![rule("c", Safety::Safe, Action::Delete, Mode::Children, vec![root.clone()])]);
+    let mut found = scan::scan(vec![rule(
+        "c",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Children,
+        vec![root.clone()],
+    )]);
     for item in &mut found.categories[0].items {
         item.selected = item.path != root.join("keep");
     }
@@ -92,7 +134,13 @@ fn whole_folders_are_emptied_and_kept() {
     let root = home.path().join(".npm/_cacache");
     write(&root.join("index/x"), 3000);
     write(&root.join("content/y"), 3000);
-    let found = scan::scan(vec![rule("p", Safety::Safe, Action::Delete, Mode::Whole, vec![root.clone()])]);
+    let found = scan::scan(vec![rule(
+        "p",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Whole,
+        vec![root.clone()],
+    )]);
     assert_eq!(found.categories[0].items[0].path, root);
     let outcome = clean_with(&found, &no_trash);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
@@ -105,7 +153,13 @@ fn trash_rules_hand_items_to_the_trash_and_delete_nothing() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("Downloads");
     write(&root.join("old.dmg"), 5000);
-    let found = scan::scan(vec![rule("d", Safety::Review, Action::Trash, Mode::Children, vec![root.clone()])]);
+    let found = scan::scan(vec![rule(
+        "d",
+        Safety::Review,
+        Action::Trash,
+        Mode::Children,
+        vec![root.clone()],
+    )]);
     let mut found = found;
     found.categories[0].set_all(true);
     let trashed = RefCell::new(Vec::new());
@@ -115,7 +169,10 @@ fn trash_rules_hand_items_to_the_trash_and_delete_nothing() {
     });
     assert_eq!(outcome.removed, 1);
     assert_eq!(*trashed.borrow(), vec![root.join("old.dmg")]);
-    assert!(root.join("old.dmg").exists(), "the fake Trash moved nothing");
+    assert!(
+        root.join("old.dmg").exists(),
+        "the fake Trash moved nothing"
+    );
 }
 
 #[test]
@@ -128,12 +185,24 @@ fn paths_outside_the_roots_are_refused() {
     let roots = vec![root.clone()];
     assert!(check_inside(&root.join("a"), &roots).is_ok());
     assert!(check_inside(&outside.join("b"), &roots).is_err());
-    assert!(check_inside(&root, &roots).is_err(), "never the root itself");
+    assert!(
+        check_inside(&root, &roots).is_err(),
+        "never the root itself"
+    );
     assert!(check_inside(&root.join("../precious/b"), &roots).is_err());
-    assert!(check_inside(Path::new("cache/a"), &roots).is_err(), "relative");
+    assert!(
+        check_inside(Path::new("cache/a"), &roots).is_err(),
+        "relative"
+    );
 
     // An item edited to point outside its rule is refused at clean time, and stays.
-    let mut found = scan::scan(vec![rule("c", Safety::Safe, Action::Delete, Mode::Children, roots)]);
+    let mut found = scan::scan(vec![rule(
+        "c",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Children,
+        roots,
+    )]);
     found.categories[0].items[0].path = outside.join("b");
     let outcome = clean_with(&found, &no_trash);
     assert_eq!(outcome.removed, 0);
@@ -157,13 +226,29 @@ fn symbolic_links_are_never_followed() {
     symlink(&outside, &linked_root).unwrap();
 
     let mut found = scan::scan(vec![
-        rule("c", Safety::Safe, Action::Delete, Mode::Children, vec![root.clone()]),
-        rule("l", Safety::Safe, Action::Delete, Mode::Children, vec![linked_root.clone()]),
+        rule(
+            "c",
+            Safety::Safe,
+            Action::Delete,
+            Mode::Children,
+            vec![root.clone()],
+        ),
+        rule(
+            "l",
+            Safety::Safe,
+            Action::Delete,
+            Mode::Children,
+            vec![linked_root.clone()],
+        ),
     ]);
     assert_eq!(found.categories.len(), 1, "a linked root is not scanned");
     let items = &found.categories[0].items;
     assert_eq!(items.len(), 1, "a link at the top is not listed");
-    assert!(items[0].size < 100_000, "the inner link was not followed: {}", items[0].size);
+    assert!(
+        items[0].size < 100_000,
+        "the inner link was not followed: {}",
+        items[0].size
+    );
 
     // Cleaning removes the inner link, never what it points to.
     let outcome = clean_with(&found, &no_trash);
@@ -174,7 +259,7 @@ fn symbolic_links_are_never_followed() {
     // A link put in an item's place, or a linked root, is refused.
     found.categories[0].items[0].path = root.join("top-link");
     assert_eq!(clean_with(&found, &no_trash).removed, 0);
-    assert!(check_inside(&linked_root.join("big"), &[linked_root.clone()]).is_err());
+    assert!(check_inside(&linked_root.join("big"), std::slice::from_ref(&linked_root)).is_err());
     assert!(outside.join("big").exists());
 }
 
@@ -194,13 +279,29 @@ fn an_unreadable_folder_is_reported_and_skipped() {
     fs::set_permissions(&closed_root, fs::Permissions::from_mode(0o000)).unwrap();
 
     let found = scan::scan(vec![
-        rule("c", Safety::Safe, Action::Delete, Mode::Children, vec![root.clone()]),
-        rule("x", Safety::Safe, Action::Delete, Mode::Children, vec![closed_root.clone()]),
+        rule(
+            "c",
+            Safety::Safe,
+            Action::Delete,
+            Mode::Children,
+            vec![root.clone()],
+        ),
+        rule(
+            "x",
+            Safety::Safe,
+            Action::Delete,
+            Mode::Children,
+            vec![closed_root.clone()],
+        ),
     ]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(&closed_root, fs::Permissions::from_mode(0o755)).unwrap();
 
-    assert_eq!(found.categories[0].items.len(), 2, "the readable part is still listed");
+    assert_eq!(
+        found.categories[0].items.len(),
+        2,
+        "the readable part is still listed"
+    );
     assert_eq!(found.categories[0].skipped, vec![locked]);
     assert!(found.categories[1].items.is_empty());
     assert_eq!(found.categories[1].skipped, vec![closed_root]);
@@ -216,14 +317,28 @@ fn the_downloads_filter_keeps_old_installers_only() {
     }
     fs::create_dir(downloads.join("folder.zip")).unwrap();
     for name in ["old.dmg", "old.PKG", "old.pdf"] {
-        fs::File::options().write(true).open(downloads.join(name)).unwrap().set_modified(old).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(downloads.join(name))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
     }
-    let rules: Vec<Rule> = catalog::macos(home.path()).into_iter().filter(|r| r.id == "old-downloads").collect();
+    let rules: Vec<Rule> = catalog::macos(home.path())
+        .into_iter()
+        .filter(|r| r.id == "old-downloads")
+        .collect();
     let found = scan::scan(rules);
     let mut names: Vec<_> = found.categories[0]
         .items
         .iter()
-        .map(|item| item.path.file_name().unwrap().to_string_lossy().into_owned())
+        .map(|item| {
+            item.path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     names.sort();
     assert_eq!(names, ["old.PKG", "old.dmg"]);
@@ -238,15 +353,29 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
     for rule in &rules {
         assert!(!rule.roots.is_empty(), "{}", rule.id);
         for root in &rule.roots {
-            assert!(root.starts_with(home) && root != home, "{}: {}", rule.id, root.display());
+            assert!(
+                root.starts_with(home) && root != home,
+                "{}: {}",
+                rule.id,
+                root.display()
+            );
             // A cache shown by another rule is left out of "App caches".
             if rule.id != "app-caches"
                 && let Ok(rest) = root.strip_prefix(&caches.roots[0])
             {
                 let first = rest.components().next().unwrap().as_os_str();
-                assert!(caches.exclude.iter().any(|name| first == *name), "{}", root.display());
+                assert!(
+                    caches.exclude.iter().any(|name| first == *name),
+                    "{}",
+                    root.display()
+                );
             }
         }
-        assert_eq!(rule.safety == Safety::Review, rule.action == Action::Trash || rule.id == "trash", "{}", rule.id);
+        assert_eq!(
+            rule.safety == Safety::Review,
+            rule.action == Action::Trash || rule.id == "trash",
+            "{}",
+            rule.id
+        );
     }
 }

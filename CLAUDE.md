@@ -1,0 +1,33 @@
+# Swab — project notes for Claude
+
+Swab cleans up a Mac's storage: a read-only scan of a fixed catalogue, ticks, one confirmation, the
+clean-up. Rust with GPUI (`gpui-kit =0.9.1`, same base as `~/projects/perso/kerno`). Code, comments,
+commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 design in
+`docs/superpowers/specs/`.
+
+## Never
+
+- Clean anything on this Mac during development. Scans (read only) are fine; removals are tested on
+  temporary folders only, and the Trash with a stand-in (`clean_with`). The owner runs the first real
+  clean-up.
+- Weaken the engine's checks (`crates/swab-core/src/clean.rs`): only ticked items, strictly inside a rule's
+  folders, never a symbolic link. Each has a test in `crates/swab-core/tests/engine.rs`.
+- Push, change the repository's visibility or publish without the owner's word each time.
+- Drive the owner's mouse or keyboard. Check the real app with `scripts/capture.sh` (its own window only)
+  and stop what you launched.
+
+## Layout
+
+- `crates/swab-core`: `catalog` (rules per platform), `scan`, `clean`, `disk`, `format`.
+- `crates/swab`: `main.rs` (window), `view.rs` (the whole UI and its tests).
+- `scripts/bundle-macos.sh` → `dist/Swab.app`; `scripts/capture.sh` → a PNG of the window after a scan.
+
+## Checks
+
+`nice -n 10` for builds and tests, `jobs = 3` (in `.cargo/config.toml`). Before a commit:
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Keep `target/` under 15 GB;
+`df -h /` before heavy builds.
+
+## Commits
+
+Small and local, `type(scope): sentence` as in Kerno (`feat(core): …`, `fix(app): …`, `docs: …`).

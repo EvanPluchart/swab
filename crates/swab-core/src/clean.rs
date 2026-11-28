@@ -29,13 +29,17 @@ pub fn clean_with(scan: &Scan, trash: &dyn Fn(&Path) -> io::Result<()>) -> Outco
             Mode::Children => vec![(item.path.clone(), item.size)],
             Mode::Whole => {
                 if !rule.roots.contains(&item.path) {
-                    outcome.failures.push((item.path.clone(), "not one of its rule's folders".into()));
+                    outcome
+                        .failures
+                        .push((item.path.clone(), "not one of its rule's folders".into()));
                     continue;
                 }
                 match children(&item.path) {
                     Ok(children) => children,
                     Err(error) => {
-                        outcome.failures.push((item.path.clone(), error.to_string()));
+                        outcome
+                            .failures
+                            .push((item.path.clone(), error.to_string()));
                         continue;
                     }
                 }
@@ -84,7 +88,9 @@ fn remove(rule: &Rule, target: &Path, trash: &dyn Fn(&Path) -> io::Result<()>) -
 /// root itself is not a symbolic link.
 pub fn check_inside(target: &Path, roots: &[PathBuf]) -> io::Result<()> {
     let plain = target.is_absolute()
-        && target.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+        && target
+            .components()
+            .all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
     if !plain {
         return Err(refused("not a plain absolute path"));
     }
@@ -94,9 +100,15 @@ pub fn check_inside(target: &Path, roots: &[PathBuf]) -> io::Result<()> {
         target.starts_with(root)
             && target != root
             && fs::symlink_metadata(root).is_ok_and(|meta| !meta.is_symlink())
-            && root.canonicalize().is_ok_and(|real_root| real_parent.starts_with(real_root))
+            && root
+                .canonicalize()
+                .is_ok_and(|real_root| real_parent.starts_with(real_root))
     });
-    if inside { Ok(()) } else { Err(refused("outside its rule's folders")) }
+    if inside {
+        Ok(())
+    } else {
+        Err(refused("outside its rule's folders"))
+    }
 }
 
 fn refused(why: &str) -> io::Error {
@@ -106,7 +118,9 @@ fn refused(why: &str) -> io::Error {
 #[cfg(target_os = "macos")]
 fn trash(path: &Path) -> io::Result<()> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
-    let path = path.to_str().ok_or_else(|| refused("the path is not UTF-8"))?;
+    let path = path
+        .to_str()
+        .ok_or_else(|| refused("the path is not UTF-8"))?;
     let url = NSURL::fileURLWithPath(&NSString::from_str(path));
     NSFileManager::defaultManager()
         .trashItemAtURL_resultingItemURL_error(&url, None)
@@ -115,5 +129,8 @@ fn trash(path: &Path) -> io::Result<()> {
 
 #[cfg(not(target_os = "macos"))]
 fn trash(_: &Path) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "no Trash on this platform yet"))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no Trash on this platform yet",
+    ))
 }

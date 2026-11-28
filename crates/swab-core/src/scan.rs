@@ -31,7 +31,11 @@ impl Category {
     }
 
     pub fn selected_size(&self) -> u64 {
-        self.items.iter().filter(|item| item.selected).map(|item| item.size).sum()
+        self.items
+            .iter()
+            .filter(|item| item.selected)
+            .map(|item| item.size)
+            .sum()
     }
 
     /// `Some(true)` all ticked, `Some(false)` none, `None` some.
@@ -70,7 +74,12 @@ impl Scan {
     pub fn selected(&self) -> impl Iterator<Item = (&Rule, &Item)> {
         self.categories
             .iter()
-            .flat_map(|category| category.items.iter().map(move |item| (&category.rule, item)))
+            .flat_map(|category| {
+                category
+                    .items
+                    .iter()
+                    .map(move |item| (&category.rule, item))
+            })
             .filter(|(_, item)| item.selected)
     }
 }
@@ -91,14 +100,21 @@ fn scan_rule(rule: Rule, now: SystemTime) -> Category {
     let selected = rule.safety == Safety::Safe;
     for root in &rule.roots {
         // A missing root is the usual case (no Xcode, no Gradle); a linked root is never entered.
-        let Ok(meta) = fs::symlink_metadata(root) else { continue };
+        let Ok(meta) = fs::symlink_metadata(root) else {
+            continue;
+        };
         if !meta.is_dir() {
             continue;
         }
         match rule.mode {
             Mode::Whole => {
                 let (size, modified) = measure(root, &meta, &mut skipped);
-                items.push(Item { path: root.clone(), size, modified, selected });
+                items.push(Item {
+                    path: root.clone(),
+                    size,
+                    modified,
+                    selected,
+                });
             }
             Mode::Children => {
                 let entries = match fs::read_dir(root) {
@@ -114,7 +130,9 @@ fn scan_rule(rule: Rule, now: SystemTime) -> Category {
                     if rule.exclude.iter().any(|excluded| name == *excluded) {
                         continue;
                     }
-                    let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+                    let Ok(meta) = fs::symlink_metadata(&path) else {
+                        continue;
+                    };
                     if meta.is_symlink() {
                         continue;
                     }
@@ -125,26 +143,42 @@ fn scan_rule(rule: Rule, now: SystemTime) -> Category {
                             .ok()
                             .and_then(|modified| now.duration_since(modified).ok())
                             .is_some_and(|age| age >= filter.older_than);
-                        let matches = filter.extensions.iter().any(|e| e.eq_ignore_ascii_case(extension));
+                        let matches = filter
+                            .extensions
+                            .iter()
+                            .any(|e| e.eq_ignore_ascii_case(extension));
                         if !(meta.is_file() && matches && old) {
                             continue;
                         }
                     }
                     let (size, modified) = measure(&path, &meta, &mut skipped);
-                    items.push(Item { path, size, modified, selected });
+                    items.push(Item {
+                        path,
+                        size,
+                        modified,
+                        selected,
+                    });
                 }
             }
         }
     }
     items.retain(|item| item.size > 0);
-    items.sort_by(|a, b| b.size.cmp(&a.size));
-    Category { rule, items, skipped }
+    items.sort_by_key(|item| std::cmp::Reverse(item.size));
+    Category {
+        rule,
+        items,
+        skipped,
+    }
 }
 
 /// Bytes allocated under `path` and its newest modification. Symbolic links count for themselves only.
 /// Unreadable folders go to `skipped`.
 // ponytail: hard links are counted once per link, so a pnpm store can look bigger than it frees.
-pub(crate) fn measure(path: &Path, meta: &Metadata, skipped: &mut Vec<PathBuf>) -> (u64, Option<SystemTime>) {
+pub(crate) fn measure(
+    path: &Path,
+    meta: &Metadata,
+    skipped: &mut Vec<PathBuf>,
+) -> (u64, Option<SystemTime>) {
     let mut size = 0;
     let mut newest = None;
     let mut stack = vec![(path.to_path_buf(), meta.clone())];

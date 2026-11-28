@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Builds dist/Swab.app, signed ad hoc, then launches the bundle once, waits for its window and quits it.
+# The launch does not scan: nothing is read or cleaned. SWAB_SKIP_LAUNCH_CHECK=1 skips it (no display).
+#   scripts/bundle-macos.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+app=dist/Swab.app
+
+nice -n 10 cargo build --release -p swab
+binary=${CARGO_TARGET_DIR:-target}/release/swab
+# The oldest macOS the binary runs on, as the linker recorded it.
+minos=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ {found = 1} found && $1 == "minos" {print $2; exit}')
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$binary" "$app/Contents/MacOS/swab"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Swab</string>
+  <key>CFBundleDisplayName</key><string>Swab</string>
+  <key>CFBundleIdentifier</key><string>dev.swab.Swab</string>
+  <key>CFBundleExecutable</key><string>swab</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>LSMinimumSystemVersion</key><string>$minos</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>MIT OR Apache-2.0</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+echo "bundle: $app ($(du -sh "$app" | cut -f1)), macOS $minos or later"
+
+if [ "${SWAB_SKIP_LAUNCH_CHECK:-}" != 1 ]; then
+  helper="${TMPDIR:-/tmp}/swab-window-id"
+  if [ ! -x "$helper" ] || [ scripts/window-id.swift -nt "$helper" ]; then
+    swiftc -O -o "$helper" scripts/window-id.swift
+  fi
+  # The bundle's own process, found by its path: another Swab may be open and is not touched.
+  exe="$(cd "$app" && pwd -P)/Contents/MacOS/swab"
+  pid=
+  trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null' EXIT
+  open -n "$app"
+  window=
+  for _ in $(seq 30); do
+    pid=$(pgrep -f "^$exe" | head -1 || true)
+    if [ -n "$pid" ] && window=$("$helper" swab "$pid" 2>/dev/null); then break; fi
+    sleep 1
+  done
+  [ -n "$window" ] || { echo "launch check: no Swab window after 30 s" >&2; exit 1; }
+  echo "launch check: pid $pid, window $window, binary $(ps -o comm= -p "$pid")"
+  kill "$pid"
+  for _ in $(seq 10); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then echo "launch check: swab did not quit" >&2; exit 1; fi
+  pid=
+  echo "launch check: quit cleanly"
+fi
