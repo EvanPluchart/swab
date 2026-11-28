@@ -120,26 +120,63 @@
   <section class="story" aria-labelledby="story-title">
     <div class="wrap">
       <h2 id="story-title" class="section-title" data-i18n="story.title">How it goes</h2>
-      <ol class="steps">
-        <li class="step">
-          <div class="mini-disk s1" aria-hidden="true"><i class="used"></i><i class="go"></i></div>
-          <h3 data-i18n="story.1.t">The disk fills up</h3>
-          <p data-i18n="story.1.p">Caches, logs, build files and old installers pile up without a word. Swab keeps the free space in the menu bar, so you see it coming.</p>
+      <ol class="chapters">
+        <li class="chapter">
+          <div class="chapter-text">
+            <h3 data-i18n="story.1.t">The disk fills up</h3>
+            <p data-i18n="story.1.p">Caches, logs and old installers pile up without a word. Swab keeps the free space in the menu bar, so you see it coming.</p>
+          </div>
+          <div class="mock mock-bars" aria-hidden="true">
+            <div class="mock-bar"><span class="mb-when" data-i18n="mock.mon">Monday</span><span class="mb-swab-static"><svg class="glyph"><use href="#i-glyph"/></svg>42 GB</span><span>9:41</span></div>
+            <div class="mock-bar"><span class="mb-when" data-i18n="mock.thu">Thursday</span><span class="mb-swab-static"><svg class="glyph"><use href="#i-glyph"/></svg>18 GB</span><span>9:41</span></div>
+            <div class="mock-bar"><span class="mb-when" data-i18n="mock.today">Today</span><span class="mb-swab-static is-low"><svg class="glyph"><use href="#i-glyph"/></svg>6.0 GB</span><span>9:41</span></div>
+          </div>
         </li>
-        <li class="step">
-          <div class="mini-disk s2" aria-hidden="true"><i class="used"></i><i class="go"></i></div>
-          <h3 data-i18n="story.2.t">Swab shows what can go</h3>
-          <p data-i18n="story.2.p">One click on the icon: how much is free, how much can go, and from where, in plain words. The scan only reads.</p>
+        <li class="chapter">
+          <div class="chapter-text">
+            <h3 data-i18n="story.2.t">Swab shows what can go</h3>
+            <p data-i18n="story.2.p">One click: how much can go, and from where, in one sentence. The scan only reads.</p>
+          </div>
+          <div class="mock" aria-hidden="true">
+            <div class="p-sec">
+              <div class="figures"><div class="fig-free">6.0 GB <span>free</span></div><div class="fig-go">10 GB <span>can go</span></div></div>
+              <div class="diskbar"><i class="used" style="width:96.8%"></i><i class="go" style="width:2%"></i></div>
+              <p class="summary">Swab can free <b>10 GB</b> safely, mostly from <span class="mini t-blue"><svg><use href="#i-hammer"/></svg></span><b>Xcode build files,</b> <span class="mini t-violet"><svg><use href="#i-package"/></svg></span><b>Developer downloads and</b> <span class="mini t-teal"><svg><use href="#i-window"/></svg></span><b>App temporary files.</b> You'll then have <b>16 GB</b> free.</p>
+              <span class="pbtn pbtn-primary pbtn-wide">Clean Up 10 GB <kbd>⌘⌫</kbd></span>
+            </div>
+          </div>
         </li>
-        <li class="step">
-          <div class="mini-disk s3" aria-hidden="true"><i class="used"></i><i class="go"></i></div>
-          <h3 data-i18n="story.3.t">You choose</h3>
-          <p data-i18n="story.3.p">What comes back on its own is ticked; your own files are not. Open a category to see each app by name, and untick what you want to keep.</p>
+        <li class="chapter">
+          <div class="chapter-text">
+            <h3 data-i18n="story.3.t">You choose</h3>
+            <p data-i18n="story.3.p">What comes back on its own is ticked; your own files are not. Untick anything you want to keep.</p>
+          </div>
+          <div class="mock" aria-hidden="true">
+            <ul class="rows">
+              <li class="row"><span class="cb mixed"></span><span class="tile-sm t-teal"><svg><use href="#i-window"/></svg></span><span class="r-main"><span class="r-title">App temporary files</span><span class="r-sub">3 of 4 ticked · used 25 min ago</span></span><span class="r-size">788 MB</span><span class="r-open is-open"><svg><use href="#i-chevron"/></svg></span></li>
+              <li class="row child"><span class="cb on"></span><span class="app-tile" style="background:#1db954">S</span><span class="r-main"><span class="r-title">Spotify</span><span class="r-sub">used 2 hours ago</span></span><span class="r-size">486 MB</span></li>
+              <li class="row child"><span class="cb on"></span><span class="app-tile" style="background:#1a8cff">S</span><span class="r-main"><span class="r-title">Safari</span><span class="r-sub">used 39 min ago</span></span><span class="r-size">214 MB</span></li>
+              <li class="row child"><span class="cb"></span><span class="tile-sm t-teal" style="width:24px;height:24px"><svg><use href="#i-window"/></svg></span><span class="r-main"><span class="r-title">Playwright browsers</span><span class="r-sub warn">Comes back only if you reinstall it</span></span><span class="r-size">50 MB<small>2 months ago</small></span></li>
+              <li class="row child"><span class="cb on"></span><span class="app-tile" style="background:#e8b400">N</span><span class="r-main"><span class="r-title">Notes</span><span class="r-sub">used 25 min ago</span></span><span class="r-size">38 MB</span></li>
+            </ul>
+          </div>
         </li>
-        <li class="step">
-          <div class="mini-disk s4" aria-hidden="true"><i class="used"></i><i class="go"></i></div>
-          <h3 data-i18n="story.4.t">The space comes back</h3>
-          <p data-i18n="story.4.p">One confirmation, then the clean-up runs where you can see it, with a Stop button. At the end, Swab shows what macOS itself now counts as free.</p>
+        <li class="chapter">
+          <div class="chapter-text">
+            <h3 data-i18n="story.4.t">The space comes back</h3>
+            <p data-i18n="story.4.p">One confirmation, a clean-up you can stop, then the free space as macOS itself counts it.</p>
+          </div>
+          <div class="mock" aria-hidden="true">
+            <div class="p-sec">
+              <div class="result-head"><svg><use href="#i-check"/></svg>Freed 10 GB</div>
+              <ul class="rows flat">
+                <li class="row child"><span class="tile-sm t-blue"><svg><use href="#i-hammer"/></svg></span><span class="r-main"><span class="r-title">Xcode build files</span><span class="r-sub">3 items</span></span><span class="r-size">6.8 GB</span></li>
+                <li class="row child"><span class="tile-sm t-violet"><svg><use href="#i-package"/></svg></span><span class="r-main"><span class="r-title">Developer downloads</span><span class="r-sub">4 items</span></span><span class="r-size">2.4 GB</span></li>
+                <li class="row child"><span class="tile-sm t-teal"><svg><use href="#i-window"/></svg></span><span class="r-main"><span class="r-title">App temporary files</span><span class="r-sub">5 items</span></span><span class="r-size">803 MB</span></li>
+              </ul>
+              <p class="mock-line">macOS now shows 16 GB free, 10 GB more than before.</p>
+            </div>
+          </div>
         </li>
       </ol>
     </div>
@@ -149,26 +186,47 @@
     <div class="wrap">
       <h2 id="safe-title" class="section-title" data-i18n="safe.title">Careful by design</h2>
       <p class="section-lede" data-i18n="safe.lede">A tool that deletes files has to earn trust. These four rules are built into Swab, and each one is checked by a test.</p>
-      <div class="tiles">
-        <article class="tile">
-          <svg class="tile-icon" aria-hidden="true"><use href="#i-shield"/></svg>
+      <div class="proofs">
+        <article class="proof">
+          <div class="proof-stage">
+          <div class="mock mock-dialog" aria-hidden="true">
+            <b>Clean up 10 GB?</b>
+            <p>15 items will be deleted permanently and cannot be recovered. 2 items will be moved to the Trash.</p>
+            <div class="dialog-actions"><span class="pbtn pbtn-danger">Clean Up <kbd>⌘⌫</kbd></span><span class="pbtn pbtn-primary is-default">Cancel</span></div>
+          </div>
+          </div>
           <h3 data-i18n="safe.1.t">Nothing goes without your yes</h3>
-          <p data-i18n="safe.1.p">Swab removes only what is ticked, and only after a confirmation that says how many items and what is permanent. Return and Escape cancel it: only a click on Clean Up, or ⌘⌫, cleans.</p>
+          <p data-i18n="safe.1.p">Return and Escape cancel. Only a click on Clean Up, or ⌘⌫, removes what is ticked.</p>
         </article>
-        <article class="tile">
-          <svg class="tile-icon" aria-hidden="true"><use href="#i-lock"/></svg>
+        <article class="proof">
+          <div class="proof-stage">
+          <div class="mock" aria-hidden="true">
+            <ul class="rows"><li class="row child solo"><svg class="r-lock"><use href="#i-lock"/></svg><span class="app-tile" style="background:#fa3c55">M</span><span class="r-main"><span class="r-title">Music</span><span class="r-sub warn">Music is open: quit it to clean this</span></span><span class="r-size">67 MB<small>2 days ago</small></span></li></ul>
+          </div>
+          </div>
           <h3 data-i18n="safe.2.t">Open apps are left alone</h3>
-          <p data-i18n="safe.2.p">The files of an app that is running stay locked, and the row says why: quit the app first. Swab never quits anything for you.</p>
+          <p data-i18n="safe.2.p">A running app's files stay locked, and the row says why. Swab never quits anything for you.</p>
         </article>
-        <article class="tile">
-          <svg class="tile-icon" aria-hidden="true"><use href="#i-trash"/></svg>
+        <article class="proof">
+          <div class="proof-stage">
+          <div class="mock" aria-hidden="true">
+            <ul class="rows"><li class="row solo-cat"><span class="cb on"></span><span class="tile-sm t-orange"><svg><use href="#i-download"/></svg></span><span class="r-main"><span class="r-title">Old installers</span><span class="r-sub">2 items · used 2 months ago · <mark>to Trash</mark></span></span><span class="r-size">410 MB</span></li></ul>
+          </div>
+          </div>
           <h3 data-i18n="safe.3.t">Your files go to the Trash</h3>
-          <p data-i18n="safe.3.p">What regenerates by itself, like caches, is deleted for good. Things you made or downloaded, like old installers and saved Xcode builds, go to the Trash, so you can put them back.</p>
+          <p data-i18n="safe.3.p">Caches are deleted for good. What you made or downloaded goes to the Trash, where you can put it back.</p>
         </article>
-        <article class="tile">
-          <svg class="tile-icon" aria-hidden="true"><use href="#i-ruler"/></svg>
+        <article class="proof">
+          <div class="proof-stage">
+          <div class="mock" aria-hidden="true">
+            <div class="p-sec">
+              <div class="result-head small"><svg><use href="#i-check"/></svg>Freed 10 GB</div>
+              <p class="mock-line"><mark>macOS now shows 16 GB free, 10 GB more than before.</mark></p>
+            </div>
+          </div>
+          </div>
           <h3 data-i18n="safe.4.t">Honest sizes</h3>
-          <p data-i18n="safe.4.p">A file shared with another place, through a hard link or an APFS clone, is counted only if removing it really frees it. After the clean-up, Swab compares its figure with the free space macOS reports.</p>
+          <p data-i18n="safe.4.p">A file shared through a hard link or an APFS clone counts only if removing it frees space, and the result is checked against macOS.</p>
         </article>
       </div>
     </div>
