@@ -9,6 +9,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Hooks for captures and measurements, read from the environment: another home (SWAB_HOME), a pinned
+# theme, a window size, an expanded category, a confirmation that cannot clean, a demonstration
+# clean-up of a temporary home, slowed-down progress, timings. Off by default: the shipped bundle has
+# none of them (scripts/bundle-macos.sh checks); scripts/capture.sh and scripts/timing.sh turn it on.
+capture = []
+
 [dependencies]
 swab-core.workspace = true
 gpui-kit.workspace = true

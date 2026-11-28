@@ -118,9 +118,12 @@ pub struct Startup {
     /// Open the confirmation once scanned, in a run that cannot clean (for its capture).
     pub preview_confirmation: bool,
     /// Clean up what is ticked as soon as the scan ends, without asking: only for a home under the
-    /// temporary folder (captures of the clean-up; see [`demo_home_allowed`]).
+    /// temporary folder (captures of the clean-up; see [`demo_home_allowed`]), and only in a build
+    /// with the `capture` feature.
+    #[cfg(feature = "capture")]
     pub demo_clean: bool,
     /// Wait this long at each folder and each removed item, so a capture can catch the progress.
+    #[cfg(feature = "capture")]
     pub demo_slow: Option<Duration>,
     /// The apps to treat as open, instead of asking macOS (tests).
     pub running: Option<HashSet<String>>,
@@ -133,7 +136,9 @@ impl Default for Startup {
             expand: None,
             follow_system: true,
             preview_confirmation: false,
+            #[cfg(feature = "capture")]
             demo_clean: false,
+            #[cfg(feature = "capture")]
             demo_slow: None,
             running: None,
         }
@@ -141,6 +146,7 @@ impl Default for Startup {
 }
 
 /// A demonstration clean-up only ever runs on a home under the system's temporary folder.
+#[cfg(feature = "capture")]
 pub fn demo_home_allowed(home: &Path) -> bool {
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let home = real(home);
@@ -166,6 +172,8 @@ struct Live {
 struct Cleaning {
     stop: AtomicBool,
     total_bytes: u64,
+    /// The name each ticked item has in the list, so progress speaks the same words.
+    names: HashMap<PathBuf, String>,
     state: Mutex<CleanState>,
 }
 
@@ -187,6 +195,11 @@ struct Report {
     trashed_bytes: u64,
     /// (what, why) in plain words.
     failures: Vec<(String, String)>,
+    /// What went, per category: (rule id, name, items, bytes).
+    cleaned: Vec<(&'static str, &'static str, usize, u64)>,
+    /// Apps left open whose files were left alone, and how much quitting them would free.
+    open_apps: Vec<String>,
+    open_bytes: u64,
     stopped: bool,
     free_before: Option<u64>,
     free_after: Option<u64>,
@@ -264,6 +277,10 @@ pub struct Swab {
     apps: HashMap<String, Option<AppLook>>,
     focus: FocusHandle,
     confirming: bool,
+    /// The access banner shows its steps.
+    banner_open: bool,
+    /// The access banner was put aside; it comes back at the next launch.
+    banner_dismissed: bool,
     /// What went wrong, and what to do about it.
     note: Option<SharedString>,
     startup: Startup,
@@ -317,6 +334,8 @@ impl Swab {
             apps: HashMap::new(),
             focus,
             confirming: false,
+            banner_open: false,
+            banner_dismissed: false,
             note: None,
             preview_only: startup.preview_confirmation,
             confirm_when_scanned: startup.preview_confirmation,
@@ -364,7 +383,10 @@ impl Swab {
         let live = Arc::new(Mutex::new(Live::default()));
         let running = self.startup.running.clone();
         // A demonstration clean-up slows the clean-up only, so its capture catches it.
+        #[cfg(feature = "capture")]
         let slow = self.startup.demo_slow.filter(|_| !self.startup.demo_clean);
+        #[cfg(not(feature = "capture"))]
+        let slow: Option<Duration> = None;
         let shared = live.clone();
         let work = cx.background_spawn(async move {
             let running = running.unwrap_or_else(apps::running);
@@ -445,6 +467,7 @@ impl Swab {
             self.rows_changed();
         }
         self.resolve_apps(cx);
+        #[cfg(feature = "capture")]
         if self.startup.demo_clean {
             self.startup.demo_clean = false;
             if self.home.as_deref().is_some_and(demo_home_allowed) {
@@ -664,6 +687,7 @@ impl Swab {
             let this = this.clone();
             let cancelled = this.clone();
             alert
+                .centered()
                 .title(SharedString::from(format!("Clean up {total}?")))
                 .description(SharedString::from(description.clone()))
                 .on_ok(|_, _, _| true)
@@ -712,15 +736,45 @@ impl Swab {
             return;
         }
         let scan = self.scan.clone();
+        let names = self
+            .scan
+            .categories
+            .iter()
+            .flat_map(|category| {
+                category
+                    .items
+                    .iter()
+                    .filter(|item| item.selected)
+                    .map(move |item| (category, item))
+            })
+            .map(|(category, item)| (item.path.clone(), self.item_name(category, item)))
+            .collect();
+        let (mut open_apps, mut open_bytes) = (Vec::new(), 0);
+        for category in &self.scan.categories {
+            for item in category.items.iter().filter(|item| item.in_use) {
+                open_apps.push(self.item_name(category, item));
+                open_bytes += item.size;
+            }
+        }
+        let rule_names: HashMap<&'static str, &'static str> = self
+            .scan
+            .categories
+            .iter()
+            .map(|c| (c.rule.id, c.rule.name))
+            .collect();
         let cleaning = Arc::new(Cleaning {
             stop: AtomicBool::new(false),
             total_bytes: scan.selected_size(),
+            names,
             state: Mutex::default(),
         });
         self.phase = Phase::Cleaning(cleaning.clone());
         self.note = None;
         let free_before = disk::startup_disk().ok().map(|space| space.free);
+        #[cfg(feature = "capture")]
         let slow = self.startup.demo_slow;
+        #[cfg(not(feature = "capture"))]
+        let slow: Option<Duration> = None;
         let shared = cleaning.clone();
         cx.background_spawn(async move {
             let mut report_progress = |progress: CleanProgress| {
@@ -745,6 +799,15 @@ impl Swab {
                     .iter()
                     .map(|failure| (apps::readable_name(&failure.path), plain_why(failure.kind)))
                     .collect(),
+                cleaned: outcome
+                    .by_rule
+                    .iter()
+                    .map(|&(id, items, bytes)| {
+                        (id, rule_names.get(id).copied().unwrap_or(id), items, bytes)
+                    })
+                    .collect(),
+                open_apps,
+                open_bytes,
                 stopped: outcome.stopped,
                 free_before,
                 free_after: disk::startup_disk().ok().map(|space| space.free),
@@ -1024,12 +1087,14 @@ impl Swab {
     }
 
     /// One banner for every folder macOS keeps from Swab.
+    /// One line for every folder macOS keeps from Swab; it opens on the steps and can be put aside
+    /// until the next launch.
     fn access_banner(
         &self,
         colors: Colors,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !matches!(self.phase, Phase::Ready) {
+        if !matches!(self.phase, Phase::Ready) || self.banner_dismissed {
             return None;
         }
         let hidden = self.scan.skipped().count();
@@ -1042,51 +1107,63 @@ impl Swab {
             .iter()
             .any(|c| c.rule.id == "trash" && !c.skipped.is_empty());
         let what = if trash {
-            format!(
-                "Swab can't see {} yet, including the Trash.",
-                plural(hidden, "place")
-            )
+            format!("Can't see {}, the Trash included", plural(hidden, "place"))
         } else {
-            format!("Swab can't see {} yet.", plural(hidden, "place"))
+            format!("Can't see {}", plural(hidden, "place"))
         };
-        Some(
+        let open = self.banner_open;
+        let line = h_flex()
+            .gap_2()
+            .child(
+                Icon::new(IconName::TriangleAlert)
+                    .xsmall()
+                    .flex_none()
+                    .text_color(colors.warning),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(what),
+            )
+            .child(
+                Button::new("access-how")
+                    .xsmall()
+                    .ghost()
+                    .label(if open { "Hide" } else { "Let Swab see" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.banner_open = !this.banner_open;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("access-dismiss")
+                    .debug_selector(|| "access-dismiss".into())
+                    .flex_none()
+                    .cursor_pointer()
+                    .text_color(colors.muted)
+                    .child(Icon::new(IconName::Close).xsmall())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.banner_dismissed = true;
+                        cx.notify();
+                    })),
+            );
+        let steps = open.then(|| {
             v_flex()
-                .id("access-banner")
-                .debug_selector(|| "access-banner".into())
-                .mx_3()
-                .mb_2()
-                .p_3()
+                .debug_selector(|| "access-steps".into())
                 .gap_2()
-                .rounded_lg()
-                .bg(colors.warning.opacity(0.10))
-                .border_1()
-                .border_color(colors.warning.opacity(0.35))
-                .text_sm()
+                .pl_5()
+                .pb_1()
+                .child(div().text_xs().text_color(colors.muted).child(
+                    "macOS keeps some folders private. In System Settings, open Privacy & Security › Full Disk Access, turn on Swab, then relaunch it.",
+                ))
                 .child(
                     h_flex()
                         .gap_2()
-                        .items_start()
-                        .child(
-                            Icon::new(IconName::TriangleAlert)
-                                .small()
-                                .flex_none()
-                                .text_color(colors.warning),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(div().font_medium().child(what))
-                                .child(div().text_xs().text_color(colors.muted).child(
-                                    "macOS keeps some folders private. In System Settings, open Privacy & Security › Full Disk Access, turn on Swab, then relaunch it.",
-                                )),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .pl_6()
                         .child(
                             Button::new("open-settings")
                                 .xsmall()
@@ -1103,7 +1180,22 @@ impl Swab {
                                 .label("Relaunch Swab")
                                 .on_click(cx.listener(|this, _, _, cx| this.relaunch(cx))),
                         ),
-                ),
+                )
+        });
+        Some(
+            v_flex()
+                .id("access-banner")
+                .debug_selector(|| "access-banner".into())
+                .mx_3()
+                .mb_2()
+                .px_2p5()
+                .py_1()
+                .gap_1()
+                .rounded_lg()
+                .bg(colors.warning.opacity(0.08))
+                .text_xs()
+                .child(line)
+                .children(steps),
         )
     }
 
@@ -1630,7 +1722,10 @@ fn cleaning_screen(
         .path
         .as_deref()
         .filter(|path| !path.as_os_str().is_empty())
-        .map(|path| format!("Removing {}", shown_path(path, home)))
+        .map(|path| match cleaning.names.get(path) {
+            Some(name) => format!("Removing {name}"),
+            None => format!("Removing {}", shown_path(path, home)),
+        })
         .unwrap_or_else(|| "Starting…".into());
     v_flex()
         .id("cleaning")
@@ -1694,9 +1789,31 @@ fn result_screen(
     colors: Colors,
     cx: &mut Context<Swab>,
 ) -> impl IntoElement + use<> {
-    let mut lines: Vec<AnyElement> = Vec::new();
+    // What went, per category.
+    let cleaned = report.cleaned.iter().map(|&(id, name, items, bytes)| {
+        let (icon, colour) = brand::category_icon(id);
+        h_flex()
+            .gap_2p5()
+            .py_1()
+            .child(tile(icon, colour, 22.))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().text_sm().child(name))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .child(plural(items, "item")),
+                    ),
+            )
+            .child(div().text_sm().flex_none().child(format::bytes(bytes)))
+    });
+    // What else can be done, one line each.
+    let mut next: Vec<AnyElement> = Vec::new();
     let mut line = |text: String, colour: Hsla| {
-        lines.push(
+        next.push(
             div()
                 .text_sm()
                 .text_color(colour)
@@ -1727,9 +1844,19 @@ fn result_screen(
     if report.trashed > 0 {
         line(
             format!(
-                "{} ({}) went to the Trash. Put them back from there if you need them, or empty the Trash to get that space too.",
+                "{} ({}) went to the Trash: empty it to get that space, or put them back from there.",
                 plural(report.trashed, "item"),
                 format::bytes(report.trashed_bytes)
+            ),
+            colors.fg,
+        );
+    }
+    if report.open_bytes > 0 {
+        line(
+            format!(
+                "Quitting {} would free {} more: quit, then scan again.",
+                names_list(&report.open_apps),
+                format::bytes(report.open_bytes)
             ),
             colors.fg,
         );
@@ -1756,7 +1883,8 @@ fn result_screen(
         .id("result")
         .debug_selector(|| "result".into())
         .flex_1()
-        .p_5()
+        .px_4()
+        .py_4()
         .gap_3()
         .child(
             h_flex()
@@ -1770,15 +1898,32 @@ fn result_screen(
                         .child(format!("Freed {}", format::bytes(report.deleted_bytes))),
                 ),
         )
-        .children(lines)
         .child(
-            div().pt_2().child(
+            v_flex()
+                .debug_selector(|| "result-categories".into())
+                .children(cleaned),
+        )
+        .child(div().border_t_1().border_color(colors.border))
+        .child(v_flex().gap_1p5().children(next))
+        .child(
+            div().pt_1().child(
                 Button::new("done")
                     .primary()
+                    .w_full()
                     .label("Done")
                     .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
             ),
         )
+}
+
+/// "Music", "Music and Finder", "Music, Finder and 2 more".
+fn names_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+    }
 }
 
 /// A failure in words anyone can act on.
@@ -1868,7 +2013,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// With `SWAB_TIMING=1`, prints once per label how long after the start it happened.
 fn timing(label: &'static str) {
     static SEEN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
-    if std::env::var_os("SWAB_TIMING").is_none() {
+    if !cfg!(feature = "capture") || std::env::var_os("SWAB_TIMING").is_none() {
         return;
     }
     let mut seen = lock(&SEEN);

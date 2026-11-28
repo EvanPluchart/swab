@@ -11,6 +11,13 @@ app=dist/Swab.app
 # The shipping profile: thin LTO and full strip, a quarter smaller at the same start-up (D-012).
 nice -n 10 cargo build --profile release-lto -p swab
 binary=${CARGO_TARGET_DIR:-target}/release-lto/swab
+# Built without the `capture` feature: none of its hooks (another home, a clean-up without asking)
+# may be in what ships.
+if strings "$binary" | grep -E 'SWAB_(HOME|DEMO_CLEAN|DEMO_SLOW_MS|EXPAND|PREVIEW_CONFIRMATION|APPEARANCE|WINDOW_SIZE|TIMING)'; then
+  echo "the bundle's binary carries capture hooks: build it without --features capture" >&2
+  exit 1
+fi
+echo "no capture hook in the binary"
 # The oldest macOS the binary runs on, as the linker recorded it.
 minos=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ {found = 1} found && $1 == "minos" {print $2; exit}')
 

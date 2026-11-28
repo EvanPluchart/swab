@@ -158,3 +158,21 @@ and captures. The bundle's launch check now picks only a Swab process that did n
 ## D-013 — Left for later (point C)
 
 The French interface and "always keep" were not built in v2: A and B came first, as asked.
+
+## D-014 — Second round on v2
+
+- **The confirmation veils the whole window**: Swab sets the theme's overlay (black at 32 % in light,
+  55 % in dark; the kit's was 5 % and 20 %), and the dialog is centred. Nothing behind it can be used.
+- **Progress names items as the list does** ("Removing Notes", not a path and a bundle id).
+- **The result screen says what went per category** (icon, name, items, size; `Outcome::by_rule` in
+  the engine), then one line each for what is still possible: the Trash to empty, the open apps whose
+  files were left alone and what quitting them would free.
+- **The access banner is one line** ("Can't see 1 place, the Trash included" · Let Swab see · ×); it
+  opens on the steps and both buttons, and × puts it aside until the next launch (not stored).
+- **Capture hooks are a Cargo feature, `capture`, off by default.** Without it the binary reads none of
+  `SWAB_HOME`, `SWAB_APPEARANCE`, `SWAB_WINDOW_SIZE`, `SWAB_EXPAND`, `SWAB_PREVIEW_CONFIRMATION`,
+  `SWAB_DEMO_CLEAN`, `SWAB_DEMO_SLOW_MS`, `SWAB_TIMING`, and the demonstration clean-up is not compiled.
+  `scripts/capture.sh` and `scripts/timing.sh` build with it; `scripts/bundle-macos.sh` builds without
+  it and refuses a binary whose strings name any of these variables.
+- **Readable names**: a bundle id has at least three parts, so `app.log` stays "App.log" (it read
+  "Log").

@@ -21,7 +21,9 @@ commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 d
 - `crates/swab-core`: `catalog` (rules per platform), `scan`, `clean`, `disk`, `format`.
 - `crates/swab`: `main.rs` (window, start-up variables), `view.rs` (the whole UI) and `view/tests.rs`,
   `apps.rs` (app names and icons, open apps), `brand.rs` (colours, embedded icons).
-- Captures on made-up data: `SWAB_HOME=<scratch folder>` with `scripts/capture.sh`; demonstration
+- Capture hooks exist only with the `capture` feature (off in the bundle; `scripts/capture.sh` and
+  `scripts/timing.sh` turn it on). Captures on made-up data: `SWAB_HOME=<scratch folder>` with
+  `scripts/capture.sh`, the folder copied with `cp -R`, not `cp -c`; demonstration
   clean-ups (`SWAB_DEMO_CLEAN=1`) only run on a folder under the temporary folder. Measurements:
   `docs/BENCH.md`.
 - `scripts/bundle-macos.sh` → `dist/Swab.app`; `scripts/capture.sh` → a PNG of the window after a scan.
@@ -29,7 +31,9 @@ commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 d
 ## Checks
 
 `nice -n 10` for builds and tests, `jobs = 3` (in `.cargo/config.toml`). Before a commit:
-`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Keep `target/` under 15 GB;
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (also with `--features capture`),
+`cargo test` (also `-p swab --features capture`). Before rebuilding `dist/Swab.app`, check no Swab of the
+owner's is open (`pgrep -fl Swab.app`); if one is, do not replace the bundle. Keep `target/` under 15 GB;
 `df -h /` before heavy builds.
 
 ## Commits

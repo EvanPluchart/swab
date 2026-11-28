@@ -134,6 +134,7 @@ fn only_ticked_items_are_removed() {
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert_eq!(outcome.removed, 2);
     assert_eq!(outcome.freed, expected);
+    assert_eq!(outcome.by_rule, [("c", 2, expected)]);
     assert!(root.join("keep/a").exists());
     assert!(!root.join("drop").exists());
     assert!(!root.join("drop.bin").exists());

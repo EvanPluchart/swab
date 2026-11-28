@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 
 out="${1:?usage: scripts/capture.sh <output.png> [seconds]}"
 wait_seconds="${2:-20}"
+# The capture hooks (SWAB_HOME, SWAB_APPEARANCE, …) exist only with the `capture` feature.
+nice -n 10 cargo build --release -p swab --features capture
 bin="${SWAB_BIN:-}"
 if [ -z "$bin" ]; then
   if [ -x target/release/swab ]; then bin=target/release/swab; else bin=target/debug/swab; fi

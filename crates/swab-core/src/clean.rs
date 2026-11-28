@@ -17,6 +17,8 @@ pub struct Outcome {
     pub trashed: usize,
     pub trashed_bytes: u64,
     pub failures: Vec<Failure>,
+    /// What went, per rule in the order met: (rule id, items, bytes).
+    pub by_rule: Vec<(&'static str, usize, u64)>,
     /// The clean-up was stopped before the end; what was not reached is untouched.
     pub stopped: bool,
 }
@@ -91,6 +93,13 @@ pub fn clean_with(
                 Ok(()) => {
                     outcome.freed += size;
                     outcome.removed += 1;
+                    match outcome.by_rule.iter_mut().find(|(id, _, _)| *id == rule.id) {
+                        Some((_, items, bytes)) => {
+                            *items += 1;
+                            *bytes += size;
+                        }
+                        None => outcome.by_rule.push((rule.id, 1, size)),
+                    }
                     if rule.action == Action::Trash {
                         outcome.trashed += 1;
                         outcome.trashed_bytes += size;

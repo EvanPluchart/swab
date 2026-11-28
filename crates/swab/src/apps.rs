@@ -103,7 +103,8 @@ pub fn readable_name(folder: &Path) -> String {
     const PREFIXES: [&str; 10] = [
         "com", "org", "net", "io", "dev", "app", "co", "me", "de", "fr",
     ];
-    let base = if parts.len() >= 2 && PREFIXES.contains(&parts[0].to_ascii_lowercase().as_str()) {
+    // A bundle id has at least three parts (`com.vendor.App`); `app.log` is a file's name.
+    let base = if parts.len() >= 3 && PREFIXES.contains(&parts[0].to_ascii_lowercase().as_str()) {
         parts[parts.len() - 1]
     } else {
         name
@@ -130,6 +131,7 @@ mod tests {
         assert_eq!(name("/c/.npm"), "Npm");
         assert_eq!(name("/c/fsck_hfs.log"), "Fsck hfs.log");
         assert_eq!(name("/c/ms-playwright"), "Playwright browsers");
+        assert_eq!(name("/c/app.log"), "App.log");
         assert_eq!(name("/c/DiagnosticReports"), "Crash reports");
     }
 

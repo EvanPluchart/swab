@@ -325,11 +325,19 @@ fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAp
         };
         assert!(report.deleted_bytes >= 100_000, "{}", report.deleted_bytes);
         assert!(report.failures.is_empty() && !report.stopped && report.trashed == 0);
+        let cleaned: Vec<_> = report.cleaned.iter().map(|c| (c.0, c.1, c.2)).collect();
+        assert_eq!(
+            cleaned,
+            [
+                ("app-caches", "App temporary files", 1),
+                ("logs", "Activity and crash reports", 1)
+            ]
+        );
         assert!(report.free_before.is_some() && report.free_after.is_some());
     });
     assert!(
-        cx.debug_bounds("result").is_some(),
-        "the result screen is drawn"
+        cx.debug_bounds("result-categories").is_some(),
+        "the result screen says what went, per category"
     );
 }
 
@@ -359,7 +367,27 @@ fn an_open_apps_cache_is_locked_and_says_why(cx: &mut TestAppContext) {
         view.toggle_item(0, 0, true, cx);
         view.clean(cx);
     });
+    // While it runs, progress names items as the list does.
+    view.read_with(cx, |view, _| {
+        let Phase::Cleaning(cleaning) = &view.phase else {
+            panic!("cleaning");
+        };
+        assert_eq!(
+            cleaning.names.get(&files[1]).map(String::as_str),
+            Some("App.log")
+        );
+    });
     settle(cx);
+    view.read_with(cx, |view, _| {
+        let Phase::Done(report) = &view.phase else {
+            panic!("done");
+        };
+        assert_eq!(report.open_apps, ["Tool"]);
+        assert!(
+            report.open_bytes >= 50_000,
+            "quitting it would free its cache"
+        );
+    });
     assert!(files[0].exists(), "the open app's cache stays");
     assert!(!files[1].exists(), "the log went");
 }
@@ -497,8 +525,32 @@ fn the_access_banner_shows_once_for_every_hidden_folder(cx: &mut TestAppContext)
     }
     view.read_with(cx, |view, _| assert_eq!(view.scan.skipped().count(), 2));
     assert!(cx.debug_bounds("access-banner").is_some(), "one banner");
+    assert!(
+        cx.debug_bounds("access-steps").is_none(),
+        "folded to one line"
+    );
+    view.update(cx, |view, cx| {
+        view.banner_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("access-steps").is_some(),
+        "it opens on the steps"
+    );
+    // Put aside, it stays aside for this run, even after another scan.
+    let dismiss = cx
+        .debug_bounds("access-dismiss")
+        .expect("it can be put aside");
+    cx.simulate_click(dismiss.center(), gpui_kit::Modifiers::none());
+    cx.simulate_keystrokes("cmd-r");
+    settle(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("access-banner").is_none());
 }
 
+#[cfg(feature = "capture")]
 #[test]
 fn a_demo_clean_up_only_runs_on_a_temporary_home() {
     let temp = tempfile::tempdir().unwrap();

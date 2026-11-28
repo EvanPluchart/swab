@@ -137,5 +137,11 @@ pub fn apply(cx: &mut App) {
         theme.tokens.button_primary_hover = gradient(hover);
         theme.tokens.button_primary_active = gradient(pressed);
         theme.button_primary_foreground = rgb(0xFFFFFF).into();
+        // A dialog veils the whole window: nothing behind it looks usable.
+        theme.overlay = if dark {
+            gpui_kit::hsla(0., 0., 0., 0.55)
+        } else {
+            gpui_kit::hsla(0., 0., 0., 0.32)
+        };
     });
 }
