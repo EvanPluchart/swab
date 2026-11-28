@@ -181,8 +181,14 @@ pub fn demo_home_allowed(home: &Path) -> bool {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Row {
+    /// The Full Disk Access banner, first, scrolling with the list.
+    Banner,
     Category(usize),
     Item(usize, usize),
+    /// Nothing found.
+    Empty,
+    /// The busiest apps, last.
+    Busy,
 }
 
 /// What a running scan has found so far, filled by the scanning threads.
@@ -449,6 +455,7 @@ impl Swab {
         if self.startup.demo_gauges {
             self.mac_name = Some("MacBook Pro".into());
             self.reading = Some(gauges::demo());
+            self.rows_changed();
             self.resolve_bundles(cx);
             return;
         }
@@ -463,7 +470,11 @@ impl Swab {
                     })
                     .await;
                 let alive = this.update(cx, |this, cx| {
+                    let first = this.reading.is_none();
                     this.reading = Some(reading);
+                    if first {
+                        this.rows_changed();
+                    }
                     this.resolve_bundles(cx);
                     cx.notify();
                 });
@@ -627,6 +638,7 @@ impl Swab {
             self.expanded.insert(index);
             self.rows_changed();
         }
+        self.rows_changed();
         self.resolve_apps(cx);
         #[cfg(feature = "capture")]
         if self.startup.demo_clean {
@@ -675,15 +687,32 @@ impl Swab {
         &self.rows
     }
 
+    /// What scrolls under the fixed header: the banner, the categories and their items, the busy
+    /// apps.
     fn build_rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
+        if self.banner_shows() {
+            rows.push(Row::Banner);
+        }
         for (index, category) in self.scan.categories.iter().enumerate() {
             rows.push(Row::Category(index));
             if self.expanded.contains(&index) {
                 rows.extend((0..category.items.len()).map(|item| Row::Item(index, item)));
             }
         }
+        if self.scan.categories.is_empty() && matches!(self.phase, Phase::Ready) {
+            rows.push(Row::Empty);
+        }
+        if self.startup.gauges && self.reading.is_some() {
+            rows.push(Row::Busy);
+        }
         rows
+    }
+
+    fn banner_shows(&self) -> bool {
+        matches!(self.phase, Phase::Ready)
+            && !self.banner_dismissed
+            && self.scan.skipped().next().is_some()
     }
 
     /// The rows changed in number or height: the list measures them again, where it was.
@@ -765,7 +794,19 @@ impl Swab {
             return;
         }
         self.keyboard = true;
-        self.cursor = self.cursor.saturating_add_signed(by).min(count - 1);
+        let movable = |row: Option<&Row>| matches!(row, Some(Row::Category(_) | Row::Item(..)));
+        let mut cursor = self.cursor;
+        loop {
+            let next = cursor.saturating_add_signed(by).min(count - 1);
+            if next == cursor {
+                break;
+            }
+            cursor = next;
+            if movable(self.rows.get(cursor)) {
+                self.cursor = cursor;
+                break;
+            }
+        }
         self.list.scroll_to_reveal_item(self.cursor);
         cx.notify();
     }
@@ -786,7 +827,7 @@ impl Swab {
                 let selected = self.scan.categories[index].items[item].selected;
                 self.toggle_item(index, item, !selected, cx);
             }
-            None => {}
+            Some(Row::Banner | Row::Empty | Row::Busy) | None => {}
         }
     }
 
@@ -795,7 +836,7 @@ impl Swab {
         match self.rows().get(self.cursor).copied() {
             Some(Row::Category(index)) => self.toggle_expanded(index, cx),
             Some(Row::Item(index, item)) => self.toggle_details(index, item, cx),
-            None => {}
+            Some(Row::Banner | Row::Empty | Row::Busy) | None => {}
         }
     }
 
@@ -803,6 +844,7 @@ impl Swab {
         self.keyboard = true;
         let index = match self.rows().get(self.cursor).copied() {
             Some(Row::Category(index)) | Some(Row::Item(index, _)) => index,
+            Some(Row::Banner | Row::Empty | Row::Busy) => return,
             None => return,
         };
         if self.expanded.contains(&index) {
@@ -1041,6 +1083,15 @@ impl Swab {
 
     // ---- Drawing ----
 
+    /// The category a folder being scanned belongs to, by name.
+    fn place_of(&self, path: &Path) -> Option<&'static str> {
+        let home = self.home.as_deref()?;
+        catalog::for_this_platform(home)
+            .into_iter()
+            .find(|rule| rule.roots.iter().any(|root| path.starts_with(root)))
+            .map(|rule| rule.name)
+    }
+
     fn item_name(&self, category: &Category, item: &Item) -> String {
         if let Some(label) = item.label {
             return label.to_string();
@@ -1130,7 +1181,8 @@ impl Swab {
             let place = self
                 .looking
                 .as_deref()
-                .map(|path| shown_path(path, self.home.as_deref()))
+                .and_then(|path| self.place_of(path))
+                .map(|name| format!("Looking in {name}"))
                 .unwrap_or_default();
             return v_flex()
                 .gap_0p5()
@@ -1298,6 +1350,7 @@ impl Swab {
                     .label(if open { "Hide" } else { "Let Swab see" })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.banner_open = !this.banner_open;
+                        this.rows_changed();
                         cx.notify();
                     })),
             )
@@ -1311,6 +1364,7 @@ impl Swab {
                     .child(Icon::new(IconName::Close).xsmall())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.banner_dismissed = true;
+                        this.rows_changed();
                         cx.notify();
                     })),
             );
@@ -1371,6 +1425,22 @@ impl Swab {
             Some(Row::Item(index, item)) => self
                 .item_row(index, item, focused, colors, cx)
                 .into_any_element(),
+            Some(Row::Banner) => match self.access_banner(colors, cx) {
+                Some(banner) => div().pt_1().child(banner).into_any_element(),
+                None => div().into_any_element(),
+            },
+            Some(Row::Empty) => div()
+                .p_6()
+                .text_sm()
+                .text_color(colors.muted)
+                .child(
+                    "Nothing found to clean. Scan again later, after using your Mac for a while.",
+                )
+                .into_any_element(),
+            Some(Row::Busy) => match self.busy_apps(colors, cx) {
+                Some(busy) => div().pt_2().child(busy).into_any_element(),
+                None => div().into_any_element(),
+            },
             None => div().into_any_element(),
         }
     }
@@ -1682,17 +1752,6 @@ impl Swab {
             Phase::Done(report) => return result_screen(report, colors, cx).into_any_element(),
             Phase::Scanning | Phase::Ready => {}
         }
-        if self.scan.categories.is_empty() && matches!(self.phase, Phase::Ready) {
-            return div()
-                .flex_1()
-                .p_6()
-                .text_sm()
-                .text_color(colors.muted)
-                .child(
-                    "Nothing found to clean. Scan again later, after using your Mac for a while.",
-                )
-                .into_any_element();
-        }
         list(
             self.list.clone(),
             cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx)),
@@ -1768,7 +1827,6 @@ impl Swab {
                 h_flex()
                     .id("gauges")
                     .debug_selector(|| "gauges".into())
-                    .justify_around()
                     .items_start()
                     .child(gauge(
                         "Memory",
@@ -1907,11 +1965,9 @@ impl Render for Swab {
         }
         let colors = Colors::of(cx);
         let header = self.header(colors, cx);
-        let banner = self.access_banner(colors, cx);
         let body = self.body(colors, cx);
         let footer = self.footer(colors, cx);
         let gauges = self.startup.gauges.then(|| self.gauges(colors));
-        let busy = self.busy_apps(colors, cx);
         v_flex()
             .id("swab")
             .track_focus(&self.focus)
@@ -1935,7 +1991,6 @@ impl Render for Swab {
             })
             .children(gauges)
             .child(header)
-            .children(banner)
             .when_some(self.note.clone(), |this, note| {
                 this.child(
                     div()
@@ -1948,7 +2003,6 @@ impl Render for Swab {
             })
             .child(div().mx_4().border_t_1().border_color(colors.border))
             .child(body)
-            .children(busy)
             .child(footer)
     }
 }
@@ -2347,7 +2401,10 @@ fn gauge(
         (None, true) => "—".into(),
         (None, false) => String::new(),
     };
+    // Three equal columns: a long detail is cut, never widens its column.
     v_flex()
+        .flex_1()
+        .min_w_0()
         .items_center()
         .gap_0p5()
         .child(
@@ -2373,7 +2430,16 @@ fn gauge(
             )
         })
         .when_some(detail, |gauge, detail| {
-            gauge.child(div().text_xs().text_color(colors.muted).child(detail))
+            gauge.child(
+                div()
+                    .max_w_full()
+                    .text_xs()
+                    .text_color(colors.muted)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(detail),
+            )
         })
 }
 

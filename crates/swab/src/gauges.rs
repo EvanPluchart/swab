@@ -64,7 +64,9 @@ impl Sampler {
             .processes()
             .values()
             .filter_map(|p| Some((p.exe()?.to_path_buf(), p.memory(), p.cpu_usage())));
-        let apps = by_app(processes);
+        // Swab does not list itself among the busy apps.
+        let own = std::env::current_exe().ok().and_then(|exe| app_of(&exe));
+        let apps = others(by_app(processes), own.as_deref());
         Reading {
             memory: used as f32 / total as f32 * 100.,
             memory_used: used,
@@ -131,6 +133,12 @@ fn by_app(processes: impl Iterator<Item = (PathBuf, u64, f32)>) -> Vec<AppUse> {
         app.cpu += cpu;
     }
     apps.into_values().collect()
+}
+
+/// The apps but `own`.
+fn others(mut apps: Vec<AppUse>, own: Option<&Path>) -> Vec<AppUse> {
+    apps.retain(|app| Some(app.bundle.as_path()) != own);
+    apps
 }
 
 fn top(apps: &[AppUse], order: impl Fn(&AppUse, &AppUse) -> std::cmp::Ordering) -> Vec<AppUse> {
@@ -206,6 +214,14 @@ mod tests {
         let by_cpu = top(&apps, |a, b| b.cpu.total_cmp(&a.cpu));
         assert_eq!(by_cpu[0].bundle, Path::new("/Applications/Notes.app"));
         assert_eq!(by_cpu.len(), 2, "a process outside any app is not an app");
+        // Swab leaves itself out.
+        let without = others(apps, Some(Path::new("/Applications/Notes.app")));
+        assert!(
+            without
+                .iter()
+                .all(|app| app.bundle != Path::new("/Applications/Notes.app"))
+        );
+        assert_eq!(without.len(), 1);
     }
 
     #[test]

@@ -630,7 +630,41 @@ fn the_gauges_sample_while_shown_and_stop_once_closed(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("gauges").is_some());
     assert!(cx.debug_bounds("busy-apps").is_some());
+    // The busy apps scroll with the categories, after them; the header stays put.
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.rows.last(), Some(&Row::Busy));
+        assert!(matches!(view.rows.first(), Some(Row::Category(_))));
+    });
     // Closed: the sampling stops, and nothing samples until it is shown again.
     view.update(cx, |view, _| view.detach());
     view.read_with(cx, |view, _| assert!(view.sampling.is_none()));
+}
+
+#[gpui_kit::test]
+fn the_banner_scrolls_first_and_the_scan_names_where_it_looks(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+    init(cx);
+    let (home, _) = home_with_two_files();
+    let trash = home.path().join(".Trash");
+    std::fs::create_dir_all(&trash).unwrap();
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let startup = Startup {
+        running: nothing_open(),
+        ..Startup::default()
+    };
+    let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    settle(cx);
+    std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o755)).unwrap();
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.rows.first(),
+            Some(&Row::Banner),
+            "the banner scrolls with the list"
+        );
+        // While scanning, a folder is named by its category, never by its path.
+        let deep = home.path().join("Library/Caches/com.example.tool/a/b/c");
+        assert_eq!(view.place_of(&deep), Some("App temporary files"));
+        assert_eq!(view.place_of(Path::new("/elsewhere")), None);
+    });
 }
