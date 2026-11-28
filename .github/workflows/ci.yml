@@ -1,0 +1,42 @@
+# Swab's checks on GitHub's Apple Silicon runner (free for a public repository), on every push to main
+# and every pull request: fmt, clippy with -D warnings and the tests, without and with the `capture`
+# feature (the hooks captures and measurements use, absent from the bundle).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: fmt, clippy, tests (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Shared with release.yml, which reads it: a release then compiles Swab's own crates only.
+          shared-key: macos
+          # A failed job leaves its compiled dependencies to the next run too.
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features swab/capture -- -D warnings
+      - run: cargo test --workspace --no-fail-fast -- --test-threads=3
+      - run: cargo test -p swab --features capture --no-fail-fast -- --test-threads=3

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <title>Swab disk image background</title>
+  <!-- Finder draws the icons' labels black in light mode and white in dark mode over this picture: the
+       surface stays near a relative luminance of 0.18, readable for both. -->
+  <defs>
+    <linearGradient id="surface" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F8F86"/>
+      <stop offset="1" stop-color="#3A6FB8"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#surface)"/>
+  <!-- From Swab (centre 160,180) to Applications (480,180): a wipe that ends in an arrow. -->
+  <path d="M262 192 C 300 170, 340 166, 372 172" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <path d="M364 150 L398 175 L360 196 Z" fill="#FFFFFF" fill-opacity="0.92"/>
+  <!-- Swab's sparkle, under the arrow, clear of any bar Finder adds at the bottom. -->
+  <path d="M320 262 L325 277 L340 282 L325 287 L320 302 L315 287 L300 282 L315 277 Z" fill="#FFFFFF" fill-opacity="0.85"/>
+</svg>

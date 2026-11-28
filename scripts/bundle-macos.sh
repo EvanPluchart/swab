@@ -92,3 +92,63 @@ if [ "${SWAB_SKIP_LAUNCH_CHECK:-}" != 1 ]; then
   pid=
   echo "launch check: quit cleanly"
 fi
+
+# The disk image: the app and a link to /Applications to drag it onto, in the window Finder opens on.
+# The background, the icons' places and the window's size are Finder's .DS_Store, written by
+# packaging/macos/make-dmg-layout.py and copied in here, so no Finder is needed and GitHub's runner
+# makes the same image; the volume's icon is Swab's. Made read-write, completed while mounted out of
+# Finder's sight (-nobrowse), then compressed.
+# hdiutil now and then fails on a busy machine ("Resource busy"): five tries for each of its steps.
+dmg=dist/Swab-$version.dmg
+hdi() {
+  for try in 1 2 3 4 5; do
+    if hdiutil "$@"; then return 0; fi
+    echo "disk image: hdiutil $1 failed (try $try of 5)" >&2
+    [ "$try" = 5 ] || sleep 5
+  done
+  return 1
+}
+work=$(mktemp -d -t swab-dmg)
+mnt=$work/mnt
+trap '[ -n "${pid:-}" ] && kill "$pid" 2>/dev/null; [ -d "$mnt" ] && hdiutil detach -quiet -force "$mnt"; rm -rf "$work" "${icons:-}"' EXIT
+stage=$work/stage
+mkdir -p "$stage/.background"
+cp -R "$app" "$stage/"
+ln -s /Applications "$stage/Applications"
+tiffutil -cathidpicheck packaging/macos/dmg-background.png packaging/macos/dmg-background@2x.png \
+  -out "$stage/.background/background.tiff"
+cp "$app/Contents/Resources/swab.icns" "$stage/.VolumeIcon.icns"
+hdi create -quiet -ov -volname Swab -srcfolder "$stage" -format UDRW "$work/rw.dmg"
+mkdir "$mnt"
+hdi attach -quiet -nobrowse -noautoopen -mountpoint "$mnt" "$work/rw.dmg"
+# hdiutil leaves out the source folder's .DS_Store: it goes in on the mounted volume.
+cp packaging/macos/dmg-window.dsstore "$mnt/.DS_Store"
+# The volume shows .VolumeIcon.icns once its root carries the custom-icon Finder flag.
+xattr -wx com.apple.FinderInfo 0000000000000000040000000000000000000000000000000000000000000000 "$mnt"
+rm -rf "$mnt/.fseventsd"
+hdi detach -quiet "$mnt"
+rmdir "$mnt"
+rm -f "$dmg"
+hdi convert -quiet -ov "$work/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$dmg"
+hdiutil verify -quiet "$dmg"
+
+# What ships is checked as a user mounts it (out of sight): the layout, the background, the volume
+# icon, and the app inside is the one built, signed and launched above.
+fail() {
+  echo "disk image: $1" >&2
+  exit 1
+}
+mkdir "$mnt"
+hdi attach -quiet -nobrowse -noautoopen -readonly -mountpoint "$mnt" "$dmg"
+cmp -s packaging/macos/dmg-window.dsstore "$mnt/.DS_Store" || fail "the window layout is missing"
+[ -s "$mnt/.background/background.tiff" ] || fail "the background is missing"
+[ -s "$mnt/.VolumeIcon.icns" ] || fail "the volume icon is missing"
+[ "$(xattr -px com.apple.FinderInfo "$mnt" | tr -d ' \n' | cut -c17-18)" = 04 ] \
+  || fail "the volume icon is not switched on"
+[ "$(readlink "$mnt/Applications")" = /Applications ] || fail "the Applications link is missing"
+codesign --verify --deep --strict "$mnt/Swab.app"
+cmp -s "$app/Contents/MacOS/swab" "$mnt/Swab.app/Contents/MacOS/swab" \
+  || fail "the app inside is not the one built"
+hdi detach -quiet "$mnt"
+rm -rf "$work"
+echo "disk image: $dmg ($(du -h "$dmg" | cut -f1))"
