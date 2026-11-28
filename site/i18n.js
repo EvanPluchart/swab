@@ -3,6 +3,7 @@
 // choice, then the browser's language, which is only offered, never forced.
 (() => {
   "use strict";
+  document.documentElement.classList.add("js");
 
   const T = {
     fr: {
@@ -239,8 +240,9 @@
     meta('meta[property="og:title"]').content = dict["meta.title"];
     meta('meta[property="og:description"]').content = dict["meta.desc"];
     meta('meta[property="og:locale"]').content = dict["meta.locale"];
-    meta('meta[property="og:url"]').content = `https://evanpluchart.github.io/swab/?lang=${lang}`;
-    meta('link[rel="canonical"]').href = `https://evanpluchart.github.io/swab/?lang=${lang}`;
+    const url = lang === "en" ? "https://evanpluchart.github.io/swab/" : `https://evanpluchart.github.io/swab/?lang=${lang}`;
+    meta('meta[property="og:url"]').content = url;
+    meta('link[rel="canonical"]').href = url;
     for (const el of document.querySelectorAll("[data-i18n]")) if (dict[el.dataset.i18n]) el.textContent = dict[el.dataset.i18n];
     for (const el of document.querySelectorAll("[data-i18n-html]")) if (dict[el.dataset.i18nHtml]) el.innerHTML = dict[el.dataset.i18nHtml];
     for (const el of document.querySelectorAll("[data-i18n-aria]")) if (dict[el.dataset.i18nAria]) el.setAttribute("aria-label", dict[el.dataset.i18nAria]);

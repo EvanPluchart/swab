@@ -386,3 +386,4 @@ section { padding: clamp(56px, 9vw, 104px) 0; }
 .linkbtn-page { border: 0; background: none; color: var(--teal); font: 600 14px/1 inherit; font-family: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
 .linkbtn-page[hidden] { display: none; }
 @media (max-width: 400px) { .row { gap: 0 8px; padding: 7px 4px; } .r-meter { width: 48px; } .p-sec { padding: 12px; } }
+html:not(.js) .hint { display: none; }
