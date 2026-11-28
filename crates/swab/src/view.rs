@@ -131,6 +131,7 @@ impl Swab {
         });
         self.task = Some(cx.spawn(async move |this, cx| {
             let (scan, space) = work.await;
+            timing("scan done");
             this.update(cx, |this, cx| {
                 if let Some(id) = this.expand.take()
                     && let Some(index) = scan.categories.iter().position(|c| c.rule.id == id)
@@ -578,6 +579,7 @@ impl Swab {
 
 impl Render for Swab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        timing("first frame");
         if self.confirm_when_scanned && self.scan.is_some() && self.busy.is_none() {
             self.confirm_when_scanned = false;
             let this = cx.entity();
@@ -650,6 +652,23 @@ fn badge(label: &'static str, color: Hsla, text: Hsla) -> impl IntoElement {
         .border_color(color.opacity(0.6))
         .text_color(text)
         .child(label)
+}
+
+/// With `SWAB_TIMING=1`, prints once per label how long after the start it happened.
+fn timing(label: &'static str) {
+    use std::sync::Mutex;
+    static SEEN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    if std::env::var_os("SWAB_TIMING").is_none() {
+        return;
+    }
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.contains(&label) {
+        seen.push(label);
+        let ms = crate::STARTED
+            .get()
+            .map_or(0, |start| start.elapsed().as_millis());
+        eprintln!("swab timing: {label} after {ms} ms");
+    }
 }
 
 /// `~/Library/Caches/…` rather than the full path.

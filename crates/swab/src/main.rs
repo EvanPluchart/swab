@@ -5,7 +5,11 @@ mod view;
 use gpui_kit::component::{Theme, ThemeMode, TitleBar};
 use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 
+/// When the process started; `SWAB_TIMING=1` prints the time to the first frame and the scan's.
+pub(crate) static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 fn main() {
+    STARTED.get_or_init(std::time::Instant::now);
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
