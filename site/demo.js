@@ -1,450 +1,1094 @@
-// The demo in the hero: Swab's v3 panel rebuilt in HTML, on made-up files. Nothing here reads or
-// touches the visitor's Mac. Its words are the app's own, in English, as the app is.
 (() => {
   "use strict";
 
-  const $ = (id) => document.getElementById(id);
-  const stage = $("stage"), panel = $("panel"), scroller = $("panel-scroll"), button = $("mb-swab");
-  const veil = $("veil"), dialog = $("dialog");
-  if (!stage || !panel) return;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const byId = (id) => document.getElementById(id);
 
-  const GB = 1e9, MB = 1e6;
-  const MIN = 60, HOUR = 3600, DAY = 86400;
-  const TOTAL = 494 * GB;
-  const FREE_START = 42.3 * GB;
+  const desktop = byId("stage");
+  const panel = byId("panel");
+  const panelScroll = byId("panel-scroll");
+  const menubarItem = byId("menubar-swab");
+  const veil = byId("veil");
+  const dialog = byId("dialog");
+  const clock = byId("menubar-clock");
 
-  // ---- formatting, as swab-core's format.rs does it ----
-  function bytes(n) {
-    if (n < 1000) return `${Math.round(n)} bytes`;
+  if (!desktop || !panel) {
+    return;
+  }
+
+  const prefersReducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const desktopLayout = matchMedia("(min-width: 900px)");
+  const onAppleDevice = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const shortcutKey = onAppleDevice ? "⌘" : "Ctrl ";
+
+  const GB = 1e9;
+  const MB = 1e6;
+  const MINUTE = 60;
+  const HOUR = 3600;
+  const DAY = 86400;
+  const DISK_SIZE = 494 * GB;
+  const FREE_AT_START = 42.3 * GB;
+  const MEMORY_SIZE_GB = 16;
+  const GAUGE_ARC_LENGTH = 122.5;
+
+  if (onAppleDevice) {
+    document.documentElement.classList.add("apple-glyph");
+  }
+
+  function formatBytes(count) {
+    if (count < 1000) {
+      return `${Math.round(count)} bytes`;
+    }
+
     const units = ["KB", "MB", "GB", "TB"];
-    let v = n / 1000, u = 0;
-    while (v >= 999.95 && u < units.length - 1) { v /= 1000; u++; }
-    return v < 10 ? `${v.toFixed(1)} ${units[u]}` : `${Math.round(v)} ${units[u]}`;
+    let value = count / 1000;
+    let unitIndex = 0;
+    while (value >= 999.95 && unitIndex < units.length - 1) {
+      value /= 1000;
+      unitIndex++;
+    }
+
+    if (value < 10) {
+      return `${value.toFixed(1)} ${units[unitIndex]}`;
+    }
+    return `${Math.round(value)} ${units[unitIndex]}`;
   }
-  function age(secs) {
-    const pl = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
-    if (secs < 60) return "just now";
-    if (secs < HOUR) return `${Math.floor(secs / 60)} min ago`;
-    if (secs < DAY) return pl(Math.floor(secs / HOUR), "hour");
-    if (secs < 2 * DAY) return "yesterday";
-    const d = Math.floor(secs / DAY);
-    if (d <= 30) return pl(d, "day");
-    if (d <= 364) return pl(Math.floor(d / 30), "month");
-    return pl(Math.floor(d / 365), "year");
+
+  function plural(count, word) {
+    if (count === 1) {
+      return `${count} ${word}`;
+    }
+    return `${count} ${word}s`;
   }
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  function list(names) {
-    if (names.length < 2) return names.join("");
+
+  function formatAge(seconds) {
+    if (seconds < MINUTE) {
+      return "just now";
+    }
+    if (seconds < HOUR) {
+      return `${Math.floor(seconds / MINUTE)} min ago`;
+    }
+    if (seconds < DAY) {
+      return `${plural(Math.floor(seconds / HOUR), "hour")} ago`;
+    }
+    if (seconds < 2 * DAY) {
+      return "yesterday";
+    }
+
+    const days = Math.floor(seconds / DAY);
+    if (days <= 30) {
+      return `${plural(days, "day")} ago`;
+    }
+    if (days <= 364) {
+      return `${plural(Math.floor(days / 30), "month")} ago`;
+    }
+    return `${plural(Math.floor(days / 365), "year")} ago`;
+  }
+
+  function escapeHtml(text) {
+    const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+    return text.replace(/[&<>"]/g, (character) => entities[character]);
+  }
+
+  function joinNames(names) {
+    if (names.length < 2) {
+      return names.join("");
+    }
     return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   }
 
-  // ---- the made-up Mac ----
-  // safe: ticked by default; trash: goes to the Trash; app: a letter tile instead of the category icon.
   const CATALOGUE = [
-    { id: "trash", name: "Trash", icon: "trash", tint: "t-gray", safe: false, trash: false, items: [
-      ["Screen recording.mov", 1.12 * GB, 3 * DAY], ["Old photos.zip", 262 * MB, 9 * DAY], ["Draft.key", 41 * MB, 9 * DAY]] },
-    { id: "temp", name: "App temporary files", icon: "window", tint: "t-teal", safe: true, trash: false, items: [
-      ["Spotify", 486 * MB, 2 * HOUR, { app: "#1db954" }], ["Safari", 214 * MB, 39 * MIN, { app: "#1a8cff" }],
-      ["Music", 67 * MB, 2 * DAY, { app: "#fa3c55", open: true }], ["Playwright browsers", 50 * MB, 61 * DAY, { reinstall: true }],
-      ["Maps", 43 * MB, 9 * DAY, { app: "#34b356" }], ["Notes", 38 * MB, 25 * MIN, { app: "#e8b400" }],
-      ["Preview", 22 * MB, 4 * DAY, { app: "#4a90d9" }]] },
-    { id: "logs", name: "Activity and crash reports", icon: "scroll", tint: "t-amber", safe: true, trash: false, items: [
-      ["Crash reports", 14 * MB, 1.2 * DAY], ["Mail", 3.2 * MB, 6 * HOUR, { app: "#2d7ff9" }], ["Install log", 1.1 * MB, 20 * DAY]] },
-    { id: "xcode", name: "Xcode build files", icon: "hammer", tint: "t-blue", safe: true, trash: false, items: [
-      ["Build files of Weather", 3.8 * GB, 3 * DAY], ["iOS 18.1 device support", 2.6 * GB, 34 * DAY], ["Simulator caches", 410 * MB, 3 * DAY]] },
-    { id: "dev", name: "Developer downloads", icon: "package", tint: "t-violet", safe: true, trash: false, items: [
-      ["npm", 1.21 * GB, 12 * DAY], ["Homebrew", 640 * MB, 5 * DAY], ["Cargo", 380 * MB, 2 * DAY], ["pip", 210 * MB, 40 * DAY]] },
-    { id: "archives", name: "Saved Xcode builds", icon: "archive", tint: "t-indigo", safe: false, trash: true, items: [
-      ["Weather 1.2", 318 * MB, 95 * DAY]] },
-    { id: "installers", name: "Old installers", icon: "download", tint: "t-orange", safe: false, trash: true, items: [
-      ["Blender 4.2.dmg", 382 * MB, 70 * DAY], ["HandBrake.dmg", 28 * MB, 130 * DAY]] },
+    {
+      id: "trash", name: "Trash", icon: "trash", tint: "tint-gray", tickedByDefault: false, toTrash: false,
+      items: [
+        ["Screen recording.mov", 1.12 * GB, 3 * DAY],
+        ["Old photos.zip", 262 * MB, 9 * DAY],
+        ["Draft.key", 41 * MB, 9 * DAY],
+      ],
+    },
+
+    {
+      id: "temp", name: "App temporary files", icon: "window", tint: "tint-teal", tickedByDefault: true, toTrash: false,
+      items: [
+        ["Spotify", 486 * MB, 2 * HOUR, { appColour: "#1db954" }],
+        ["Safari", 214 * MB, 39 * MINUTE, { appColour: "#1a8cff" }],
+        ["Music", 67 * MB, 2 * DAY, { appColour: "#fa3c55", appIsOpen: true }],
+        ["Playwright browsers", 50 * MB, 61 * DAY, { onlyByReinstall: true }],
+        ["Maps", 43 * MB, 9 * DAY, { appColour: "#34b356" }],
+        ["Notes", 38 * MB, 25 * MINUTE, { appColour: "#e8b400" }],
+        ["Preview", 22 * MB, 4 * DAY, { appColour: "#4a90d9" }],
+      ],
+    },
+
+    {
+      id: "logs", name: "Activity and crash reports", icon: "scroll", tint: "tint-amber", tickedByDefault: true, toTrash: false,
+      items: [
+        ["Crash reports", 14 * MB, 1.2 * DAY],
+        ["Mail", 3.2 * MB, 6 * HOUR, { appColour: "#2d7ff9" }],
+        ["Install log", 1.1 * MB, 20 * DAY],
+      ],
+    },
+
+    {
+      id: "xcode", name: "Xcode build files", icon: "hammer", tint: "tint-blue", tickedByDefault: true, toTrash: false,
+      items: [
+        ["Build files of Weather", 3.8 * GB, 3 * DAY],
+        ["iOS 18.1 device support", 2.6 * GB, 34 * DAY],
+        ["Simulator caches", 410 * MB, 3 * DAY],
+      ],
+    },
+
+    {
+      id: "dev", name: "Developer downloads", icon: "package", tint: "tint-violet", tickedByDefault: true, toTrash: false,
+      items: [
+        ["npm", 1.21 * GB, 12 * DAY],
+        ["Homebrew", 640 * MB, 5 * DAY],
+        ["Cargo", 380 * MB, 2 * DAY],
+        ["pip", 210 * MB, 40 * DAY],
+      ],
+    },
+
+    {
+      id: "archives", name: "Saved Xcode builds", icon: "archive", tint: "tint-indigo", tickedByDefault: false, toTrash: true,
+      items: [
+        ["Weather 1.2", 318 * MB, 95 * DAY],
+      ],
+    },
+
+    {
+      id: "installers", name: "Old installers", icon: "download", tint: "tint-orange", tickedByDefault: false, toTrash: true,
+      items: [
+        ["Blender 4.2.dmg", 382 * MB, 70 * DAY],
+        ["HandBrake.dmg", 28 * MB, 130 * DAY],
+      ],
+    },
   ];
 
-  let cats, free, phase, run, scannedAt, focusKey;
-  function fresh() {
-    cats = CATALOGUE.map((c) => ({
-      ...c, expanded: false, shown: true,
-      items: c.items.map(([name, size, ago, extra = {}], i) => ({
-        key: `${c.id}-${i}`, name, size, ago, ...extra,
-        ticked: c.safe && !extra.open && !extra.reinstall,
-      })),
-    }));
-    free = FREE_START; phase = "list"; run = null; scannedAt = Date.now();
-  }
-  fresh();
+  const BUSIEST_APPS = {
+    memory: [
+      ["Safari", "#1a8cff", 1.9 * GB],
+      ["Xcode", "#147efb", 1.6 * GB],
+      ["Spotify", "#1db954", 640 * MB],
+      ["Mail", "#2d7ff9", 410 * MB],
+      ["Photos", "#f5a623", 330 * MB],
+    ],
 
-  const live = (c) => c.items.filter((i) => !i.open);
-  const ready = () => cats.reduce((s, c) => s + c.items.reduce((t, i) => t + (i.ticked && !i.open ? i.size : 0), 0), 0);
-  const catSize = (c) => c.items.reduce((t, i) => t + i.size, 0);
-  const catTicked = (c) => c.items.reduce((t, i) => t + (i.ticked ? i.size : 0), 0);
-  function tickState(c) {
-    const t = live(c).filter((i) => i.ticked).length;
-    return t === 0 ? "none" : t === live(c).length ? "all" : "some";
-  }
+    cpu: [
+      ["Xcode", "#147efb", 22],
+      ["Safari", "#1a8cff", 9.4],
+      ["Photos", "#f5a623", 3.8],
+      ["Spotify", "#1db954", 1.6],
+      ["Mail", "#2d7ff9", 0.7],
+    ],
+  };
 
-  // ---- drawing ----
-  const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
-  function catFacts(c) {
-    const f = [];
-    const st = tickState(c);
-    if (st === "some") f.push(`${live(c).filter((i) => i.ticked).length} of ${live(c).length} ticked`);
-    else f.push(plural(c.items.length, "item"));
-    if (c.items.length) f.push(`used ${age(Math.min(...c.items.map((i) => i.ago)))}`);
-    if (c.trash) f.push("to Trash");
-    return f.join(" · ");
-  }
-  function itemLine(c, i) {
-    if (i.open) return [`${i.name} is open: quit it to clean this`, true];
-    if (i.reinstall) return ["Comes back only if you reinstall it", true];
-    return [`used ${age(i.ago)}`, false];
-  }
-  function gauge(id, label, value, colour) {
-    const len = 122.5; // 270° of a circle of radius 26
-    return `<div class="gauge" id="g-${id}">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="g-track" cx="32" cy="32" r="26" stroke-dasharray="${len} 200"/>
-      <circle class="g-val" cx="32" cy="32" r="26" stroke="${colour}" stroke-dasharray="${len} 200" stroke-dashoffset="${len * (1 - value / 100)}"/></svg>
-      <div class="g-num"><span>${Math.round(value)}</span><small>%</small></div>
-      <div class="g-label">${label}</div>${id === "mem" ? `<div class="g-sub">${(16 * value / 100).toFixed(1)} GB of 16 GB</div>` : ""}</div>`;
-  }
+  let categories = [];
+  let freeSpace = FREE_AT_START;
+  let phase = "list";
+  let cleanup = null;
+  let scannedAt = Date.now();
+  let focusedKey = null;
+  let busiestBy = "memory";
+  let gaugeValues = { memory: 61, cpu: 14, gpu: 6 };
+  let scanDone = false;
+  let elementBeforeDialog = null;
 
-  function summary() {
-    if (phase === "scanning") return `<p class="summary">Looking for space you can free…</p>`;
-    const r = ready();
-    if (cats.every((c) => c.items.length === 0)) return `<p class="summary">Nothing to clean up right now: your Mac is tidy.</p>`;
-    if (r === 0) return `<p class="summary">Nothing is ticked. Tick what you want to remove below.</p>`;
-    const heavy = cats.filter((c) => catTicked(c) > 0).sort((a, b) => catTicked(b) - catTicked(a)).slice(0, 3);
-    const safely = cats.every((c) => c.safe || catTicked(c) === 0);
-    const parts = heavy.map((c, n) => {
-      const after = n === heavy.length - 1 ? "." : n === heavy.length - 2 ? " and" : ",";
-      return `<span class="mini ${c.tint}">${icon(c.icon)}</span><b>${c.name}${after}</b>`;
+  function startFresh() {
+    categories = CATALOGUE.map((category) => {
+      const items = category.items.map(([name, size, age, details = {}], index) => {
+        const ticked = category.tickedByDefault && !details.appIsOpen && !details.onlyByReinstall;
+        return { key: `${category.id}-${index}`, name, size, age, ...details, ticked };
+      });
+      return { ...category, items, expanded: false, shown: true };
     });
-    return `<p class="summary">Swab can free <b>${bytes(r)}</b> ${safely ? "safely, mostly from" : "mostly from"} ${parts.join(" ")} You'll then have <b>${bytes(free + r)}</b> free.</p>`;
+
+    freeSpace = FREE_AT_START;
+    phase = "list";
+    cleanup = null;
+    scannedAt = Date.now();
   }
 
-  function header() {
-    const r = ready();
-    let right;
-    if (phase === "done") right = `${bytes(run.deleted)} <span>freed</span>`;
-    else if (phase === "cleaning") right = `${bytes(run.total)} <span>to free</span>`;
-    else if (phase === "scanning" && r === 0) right = `… <span>can go</span>`;
-    else right = `${bytes(r)} <span>can go</span>`;
-    const go = phase === "list" ? r : 0;
-    const used = TOTAL - free;
-    return `<div class="p-sec">
-      <div class="figures"><div class="fig-free">${bytes(free)} <span>free</span></div><div class="fig-go">${right}</div></div>
-      <div class="diskbar" aria-hidden="true"><i class="used" style="width:${((used - go) / TOTAL) * 100}%"></i><i class="go" style="width:${(go / TOTAL) * 100}%"></i></div>
-      <div class="legend"><span><i style="background:var(--p-used)"></i>Used ${bytes(used)}</span><span><i style="background:var(--teal-bright)"></i>Can go ${bytes(go)}</span><span><i style="background:var(--p-track)"></i>Free ${bytes(free)}</span></div>
-      ${phase === "list" || phase === "scanning" ? summary() + cleanButton() : ""}
+  function cleanableItems(category) {
+    return category.items.filter((item) => !item.appIsOpen);
+  }
+
+  function categorySize(category) {
+    return category.items.reduce((total, item) => total + item.size, 0);
+  }
+
+  function tickedSize(category) {
+    return category.items.reduce((total, item) => total + (item.ticked ? item.size : 0), 0);
+  }
+
+  function readyToGo() {
+    return categories.reduce((total, category) => total + tickedSize(category), 0);
+  }
+
+  function tickState(category) {
+    const cleanable = cleanableItems(category);
+    const tickedCount = cleanable.filter((item) => item.ticked).length;
+
+    if (tickedCount === 0) {
+      return "none";
+    }
+    if (tickedCount === cleanable.length) {
+      return "all";
+    }
+    return "some";
+  }
+
+  function iconMarkup(name) {
+    return `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  }
+
+  function categoryFacts(category) {
+    const facts = [];
+
+    if (tickState(category) === "some") {
+      const cleanable = cleanableItems(category);
+      const tickedCount = cleanable.filter((item) => item.ticked).length;
+      facts.push(`${tickedCount} of ${cleanable.length} ticked`);
+    } else {
+      facts.push(plural(category.items.length, "item"));
+    }
+
+    if (category.items.length > 0) {
+      const newestAge = Math.min(...category.items.map((item) => item.age));
+      facts.push(`used ${formatAge(newestAge)}`);
+    }
+
+    if (category.toTrash) {
+      facts.push("to Trash");
+    }
+
+    return facts.join(" · ");
+  }
+
+  function itemDetail(item) {
+    if (item.appIsOpen) {
+      return { text: `${item.name} is open: quit it to clean this`, isWarning: true };
+    }
+    if (item.onlyByReinstall) {
+      return { text: "Comes back only if you reinstall it", isWarning: true };
+    }
+    return { text: `used ${formatAge(item.age)}`, isWarning: false };
+  }
+
+  function memoryDetail(percent) {
+    const usedGb = (MEMORY_SIZE_GB * percent / 100).toFixed(1);
+    return `${usedGb} GB of ${MEMORY_SIZE_GB} GB`;
+  }
+
+  function gaugeMarkup(id, label, percent, colour) {
+    const offset = GAUGE_ARC_LENGTH * (1 - percent / 100);
+    const detail = id === "memory" ? `<div class="gauge-detail">${memoryDetail(percent)}</div>` : "";
+
+    return `<div class="gauge" id="gauge-${id}">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="gauge-track" cx="32" cy="32" r="26" stroke-dasharray="${GAUGE_ARC_LENGTH} 200"/>
+        <circle class="gauge-value" cx="32" cy="32" r="26" stroke="${colour}" stroke-dasharray="${GAUGE_ARC_LENGTH} 200" stroke-dashoffset="${offset}"/>
+      </svg>
+      <div class="gauge-number"><span>${Math.round(percent)}</span><small>%</small></div>
+      <div class="gauge-label">${label}</div>
+      ${detail}
     </div>`;
   }
-  function cleanButton() {
-    const r = ready();
-    const label = phase === "scanning" ? "Scanning…" : r === 0 ? "Nothing to clean" : `Clean Up ${bytes(r)} <kbd>⌘⌫</kbd>`;
-    return `<button type="button" class="pbtn pbtn-primary pbtn-wide" data-act="clean" ${phase !== "list" || r === 0 ? "disabled" : ""}>${label}</button>`;
+
+  function summaryMarkup() {
+    if (phase === "scanning") {
+      return `<p class="summary">Looking for space you can free…</p>`;
+    }
+
+    const ready = readyToGo();
+    const nothingLeft = categories.every((category) => category.items.length === 0);
+    if (nothingLeft) {
+      return `<p class="summary">Nothing to clean up right now: your Mac is tidy.</p>`;
+    }
+    if (ready === 0) {
+      return `<p class="summary">Nothing is ticked. Tick what you want to remove below.</p>`;
+    }
+
+    const tickedCategories = categories.filter((category) => tickedSize(category) > 0);
+    const heaviestFirst = tickedCategories.sort((a, b) => tickedSize(b) - tickedSize(a));
+    const heaviest = heaviestFirst.slice(0, 3);
+
+    const named = heaviest.map((category, index) => {
+      let punctuation = ",";
+      if (index === heaviest.length - 1) {
+        punctuation = ".";
+      } else if (index === heaviest.length - 2) {
+        punctuation = " and";
+      }
+      return `<span class="mini ${category.tint}">${iconMarkup(category.icon)}</span><b>${category.name}${punctuation}</b>`;
+    });
+
+    const onlySafeTicked = categories.every((category) => category.tickedByDefault || tickedSize(category) === 0);
+    const lead = onlySafeTicked ? "safely, mostly from" : "mostly from";
+
+    return `<p class="summary">Swab can free <b>${formatBytes(ready)}</b> ${lead} ${named.join(" ")} You'll then have <b>${formatBytes(freeSpace + ready)}</b> free.</p>`;
   }
 
-  function rows() {
-    const out = [];
-    for (const c of cats) {
-      if (!c.shown) continue;
-      const st = tickState(c);
-      const size = catSize(c);
-      const maxSize = Math.max(...cats.map(catSize), 1);
-      out.push(`<li class="row" data-cat="${c.id}">
-        <input type="checkbox" data-key="${c.id}" aria-label="${c.name}" ${st === "all" ? "checked" : ""} ${c.items.length === 0 ? "disabled" : ""}>
-        <span class="tile-sm ${c.tint}">${icon(c.icon)}</span>
-        <span class="r-main"><span class="r-title">${c.name}</span><span class="r-sub">${c.items.length ? catFacts(c) : "Nothing here"}</span></span>
-        <span class="r-size">${size ? bytes(size) : "—"}<span class="r-meter"><i class="${c.tint}" style="width:${(size / maxSize) * 100}%;background:currentColor"></i></span></span>
-        <button type="button" class="r-open" data-open="${c.id}" aria-expanded="${c.expanded}" aria-label="Show ${c.name}" ${c.items.length ? "" : "disabled"}>${icon("chevron")}</button>
-      </li>`);
-      if (c.expanded) {
-        for (const i of c.items) {
-          const [line, warn] = itemLine(c, i);
-          const tile = i.app
-            ? `<span class="app-tile" style="background:${i.app}" aria-hidden="true">${esc(i.name[0])}</span>`
-            : `<span class="tile-sm ${c.tint}" style="width:24px;height:24px">${icon(c.icon)}</span>`;
-          out.push(`<li class="row child">
-            ${i.open ? `<svg class="r-lock" aria-hidden="true"><use href="#i-lock"/></svg>` : `<input type="checkbox" data-key="${i.key}" aria-label="${esc(i.name)}" ${i.ticked ? "checked" : ""}>`}
-            ${tile}
-            <span class="r-main"><span class="r-title">${esc(i.name)}</span><span class="r-sub${warn ? " warn" : ""}">${esc(line)}</span></span>
-            <span class="r-size">${bytes(i.size)}${warn ? `<small>${age(i.ago)}</small>` : ""}</span>
-          </li>`);
+  function cleanButtonMarkup() {
+    const ready = readyToGo();
+
+    let label = `Clean Up ${formatBytes(ready)} <kbd>⌘⌫</kbd>`;
+    if (phase === "scanning") {
+      label = "Scanning…";
+    } else if (ready === 0) {
+      label = "Nothing to clean";
+    }
+
+    const disabled = phase !== "list" || ready === 0 ? "disabled" : "";
+    return `<button type="button" class="panel-button panel-button-primary panel-button-wide" data-act="clean" ${disabled}>${label}</button>`;
+  }
+
+  function figuresMarkup() {
+    const ready = readyToGo();
+
+    let rightFigure = `${formatBytes(ready)} <span>can go</span>`;
+    if (phase === "done") {
+      rightFigure = `${formatBytes(cleanup.deletedBytes)} <span>freed</span>`;
+    } else if (phase === "cleaning") {
+      rightFigure = `${formatBytes(cleanup.totalBytes)} <span>to free</span>`;
+    } else if (phase === "scanning" && ready === 0) {
+      rightFigure = `… <span>can go</span>`;
+    }
+
+    const canGo = phase === "list" ? ready : 0;
+    const used = DISK_SIZE - freeSpace;
+    const usedWidth = ((used - canGo) / DISK_SIZE) * 100;
+    const canGoWidth = (canGo / DISK_SIZE) * 100;
+    const showsSummary = phase === "list" || phase === "scanning";
+
+    return `<div class="panel-section">
+      <div class="figures">
+        <div class="figure-free">${formatBytes(freeSpace)} <span>free</span></div>
+        <div class="figure-go">${rightFigure}</div>
+      </div>
+      <div class="diskbar" aria-hidden="true"><i class="used" style="width:${usedWidth}%"></i><i class="go" style="width:${canGoWidth}%"></i></div>
+      <div class="legend">
+        <span><i style="background:var(--panel-used)"></i>Used ${formatBytes(used)}</span>
+        <span><i style="background:var(--teal-bright)"></i>Can go ${formatBytes(canGo)}</span>
+        <span><i style="background:var(--panel-track)"></i>Free ${formatBytes(freeSpace)}</span>
+      </div>
+      ${showsSummary ? summaryMarkup() + cleanButtonMarkup() : ""}
+    </div>`;
+  }
+
+  function categoryRowMarkup(category, largestSize) {
+    const size = categorySize(category);
+    const isEmpty = category.items.length === 0;
+    const checked = tickState(category) === "all" ? "checked" : "";
+    const facts = isEmpty ? "Nothing here" : categoryFacts(category);
+    const sizeText = size > 0 ? formatBytes(size) : "—";
+    const meterWidth = (size / largestSize) * 100;
+
+    return `<li class="row">
+      <input type="checkbox" data-key="${category.id}" aria-label="${category.name}" ${checked} ${isEmpty ? "disabled" : ""}>
+      <span class="category-icon ${category.tint}">${iconMarkup(category.icon)}</span>
+      <span class="row-text"><span class="row-title">${category.name}</span><span class="row-detail">${facts}</span></span>
+      <span class="row-size">${sizeText}<span class="row-meter"><i class="${category.tint}" style="width:${meterWidth}%"></i></span></span>
+      <button type="button" class="row-expand" data-open="${category.id}" aria-expanded="${category.expanded}" aria-label="Show ${category.name}" ${isEmpty ? "disabled" : ""}>${iconMarkup("chevron")}</button>
+    </li>`;
+  }
+
+  function itemRowMarkup(category, item) {
+    const detail = itemDetail(item);
+
+    let tile = `<span class="category-icon is-small ${category.tint}">${iconMarkup(category.icon)}</span>`;
+    if (item.appColour) {
+      tile = `<span class="app-tile" style="background:${item.appColour}" aria-hidden="true">${escapeHtml(item.name[0])}</span>`;
+    }
+
+    let control = `<input type="checkbox" data-key="${item.key}" aria-label="${escapeHtml(item.name)}" ${item.ticked ? "checked" : ""}>`;
+    if (item.appIsOpen) {
+      control = `<svg class="row-lock" aria-hidden="true"><use href="#i-lock"/></svg>`;
+    }
+
+    const ageLine = detail.isWarning ? `<small>${formatAge(item.age)}</small>` : "";
+
+    return `<li class="row child">
+      ${control}
+      ${tile}
+      <span class="row-text"><span class="row-title">${escapeHtml(item.name)}</span><span class="row-detail${detail.isWarning ? " warn" : ""}">${escapeHtml(detail.text)}</span></span>
+      <span class="row-size">${formatBytes(item.size)}${ageLine}</span>
+    </li>`;
+  }
+
+  function rowsMarkup() {
+    const largestSize = Math.max(...categories.map(categorySize), 1);
+    const rows = [];
+
+    for (const category of categories) {
+      if (!category.shown) {
+        continue;
+      }
+
+      rows.push(categoryRowMarkup(category, largestSize));
+
+      if (category.expanded) {
+        for (const item of category.items) {
+          rows.push(itemRowMarkup(category, item));
         }
       }
     }
-    return `<ul class="rows" aria-label="What can go">${out.join("")}</ul>`;
+
+    return `<div class="panel-section" style="padding:4px 0"><ul class="rows" aria-label="What can go">${rows.join("")}</ul></div>`;
   }
 
-  let appMode = "memory";
-  const APPS = {
-    memory: [["Safari", "#1a8cff", 1.9 * GB], ["Xcode", "#147efb", 1.6 * GB], ["Spotify", "#1db954", 640 * MB], ["Mail", "#2d7ff9", 410 * MB], ["Photos", "#f5a623", 330 * MB]],
-    cpu: [["Xcode", "#147efb", 22], ["Safari", "#1a8cff", 9.4], ["Photos", "#f5a623", 3.8], ["Spotify", "#1db954", 1.6], ["Mail", "#2d7ff9", 0.7]],
-  };
-  function topApps() {
-    const data = APPS[appMode];
-    return `<div class="p-sec top-apps">
-      <div class="sec-head">Busiest apps <span class="seg" role="group" aria-label="Sort by">
-        <button type="button" data-mode="memory" aria-pressed="${appMode === "memory"}">Memory</button>
-        <button type="button" data-mode="cpu" aria-pressed="${appMode === "cpu"}">CPU</button></span></div>
-      <ul class="app-rows">${data.map(([n, col, v]) => `<li><span class="app-tile" style="background:${col}" aria-hidden="true">${n[0]}</span><span>${n}</span>
-        <span class="val">${appMode === "cpu" ? `${v} %` : bytes(v)}</span></li>`).join("")}</ul>
+  function busiestAppsMarkup() {
+    const apps = BUSIEST_APPS[busiestBy];
+
+    const rows = apps.map(([name, colour, use]) => {
+      const useText = busiestBy === "cpu" ? `${use} %` : formatBytes(use);
+      return `<li><span class="app-tile" style="background:${colour}" aria-hidden="true">${name[0]}</span><span>${name}</span><span class="app-use">${useText}</span></li>`;
+    });
+
+    return `<div class="panel-section">
+      <div class="section-head">Busiest apps
+        <span class="toggle" role="group" aria-label="Sort by">
+          <button type="button" data-mode="memory" aria-pressed="${busiestBy === "memory"}">Memory</button>
+          <button type="button" data-mode="cpu" aria-pressed="${busiestBy === "cpu"}">CPU</button>
+        </span>
+      </div>
+      <ul class="app-rows">${rows.join("")}</ul>
     </div>`;
   }
 
-  function cleaning() {
-    const pct = run.total ? (run.freed / run.total) * 100 : 0;
-    return `<div class="p-sec" aria-live="polite">
-      <div><b>${run.stopping ? "Stopping…" : run.current ? `Removing ${esc(run.current)}` : "Starting…"}</b></div>
-      <div class="progress"><i style="width:${pct}%"></i></div>
-      <div class="p-muted">${bytes(run.freed)} of ${bytes(run.total)} freed</div>
-      <button type="button" class="pbtn pbtn-wide" data-act="stop" ${run.stopping ? "disabled" : ""}>Stop</button>
-      <p class="p-muted" style="margin-top:8px;font-size:12.5px">Stop leaves everything not yet reached as it is.</p>
+  function cleaningMarkup() {
+    const percentDone = cleanup.totalBytes > 0 ? (cleanup.freedBytes / cleanup.totalBytes) * 100 : 0;
+
+    let status = "Starting…";
+    if (cleanup.stopping) {
+      status = "Stopping…";
+    } else if (cleanup.currentName) {
+      status = `Removing ${escapeHtml(cleanup.currentName)}`;
+    }
+
+    return `<div class="panel-section" aria-live="polite">
+      <div><b>${status}</b></div>
+      <div class="progress"><i style="width:${percentDone}%"></i></div>
+      <div class="muted-text">${formatBytes(cleanup.freedBytes)} of ${formatBytes(cleanup.totalBytes)} freed</div>
+      <button type="button" class="panel-button panel-button-wide" data-act="stop" ${cleanup.stopping ? "disabled" : ""}>Stop</button>
+      <p class="muted-text stop-note">Stop leaves everything not yet reached as it is.</p>
     </div>`;
   }
 
-  function result() {
-    const lines = [];
-    lines.push(`<p>macOS now shows ${bytes(free)} free, ${bytes(run.deleted)} more than before.</p>`);
-    if (run.trashedCount) lines.push(`<p>${plural(run.trashedCount, "item")} (${bytes(run.trashed)}) went to the Trash: empty it to get that space, or put them back from there.</p>`);
-    const open = cats.flatMap((c) => c.items.filter((i) => i.open));
-    if (open.length) lines.push(`<p>Quitting ${list(open.map((i) => i.name))} would free ${bytes(open.reduce((s, i) => s + i.size, 0))} more: quit, then scan again.</p>`);
-    if (run.stopped) lines.push(`<p class="p-muted">You stopped the clean-up: everything not reached is still there.</p>`);
-    const per = run.byCat.filter((b) => b.count);
-    return `<div class="p-sec" aria-live="polite">
-      <div class="result-head"><svg aria-hidden="true"><use href="#i-check"/></svg>Freed ${bytes(run.deleted)}</div>
-      <ul class="rows" style="padding:0">${per.map((b) => `<li class="row child" style="padding-left:0;grid-template-columns:30px 1fr auto">
-        <span class="tile-sm ${b.cat.tint}">${icon(b.cat.icon)}</span>
-        <span class="r-main"><span class="r-title">${b.cat.name}</span><span class="r-sub">${plural(b.count, "item")}${b.cat.trash ? " · to Trash" : ""}</span></span>
-        <span class="r-size">${bytes(b.bytes)}</span></li>`).join("")}</ul>
+  function resultMarkup() {
+    const lines = [`<p>macOS now shows ${formatBytes(freeSpace)} free, ${formatBytes(cleanup.deletedBytes)} more than before.</p>`];
+
+    if (cleanup.trashedCount > 0) {
+      lines.push(`<p>${plural(cleanup.trashedCount, "item")} (${formatBytes(cleanup.trashedBytes)}) went to the Trash: empty it to get that space, or put them back from there.</p>`);
+    }
+
+    const openItems = categories.flatMap((category) => category.items.filter((item) => item.appIsOpen));
+    if (openItems.length > 0) {
+      const openNames = joinNames(openItems.map((item) => item.name));
+      const openSize = openItems.reduce((total, item) => total + item.size, 0);
+      lines.push(`<p>Quitting ${openNames} would free ${formatBytes(openSize)} more: quit, then scan again.</p>`);
+    }
+
+    if (cleanup.stopped) {
+      lines.push(`<p class="muted-text">You stopped the clean-up: everything not reached is still there.</p>`);
+    }
+
+    const cleanedCategories = cleanup.perCategory.filter((entry) => entry.count > 0);
+    const rows = cleanedCategories.map((entry) => `<li class="row">
+      <span class="category-icon ${entry.category.tint}">${iconMarkup(entry.category.icon)}</span>
+      <span class="row-text"><span class="row-title">${entry.category.name}</span><span class="row-detail">${plural(entry.count, "item")}${entry.category.toTrash ? " · to Trash" : ""}</span></span>
+      <span class="row-size">${formatBytes(entry.bytes)}</span>
+    </li>`);
+
+    return `<div class="panel-section" aria-live="polite">
+      <div class="result-head"><svg aria-hidden="true"><use href="#i-check"/></svg>Freed ${formatBytes(cleanup.deletedBytes)}</div>
+      <ul class="rows result-rows">${rows.join("")}</ul>
       <div class="result-lines">${lines.join("")}</div>
-      <button type="button" class="pbtn pbtn-primary pbtn-wide" data-act="done">Done</button>
+      <button type="button" class="panel-button panel-button-primary panel-button-wide" data-act="done">Done</button>
     </div>`;
   }
 
-  function foot() {
-    const mins = Math.floor((Date.now() - scannedAt) / 60000);
-    const when = phase === "scanning" ? "Scanning…" : `Scanned ${mins < 1 ? "just now" : age(mins * 60)}`;
-    const mod = isMac ? "⌘" : "Ctrl ";
-    return `<div class="p-foot"><span class="grow">${when}</span>
-      <button type="button" class="linkbtn" data-act="scan" ${phase === "list" ? "" : "disabled"}>Scan Again <kbd>${mod}R</kbd></button>
-      <button type="button" class="linkbtn" data-act="quit">Quit <kbd>${mod}Q</kbd></button></div>`;
+  function footerMarkup() {
+    const minutesSinceScan = Math.floor((Date.now() - scannedAt) / 60000);
+
+    let status = "Scanned just now";
+    if (phase === "scanning") {
+      status = "Scanning…";
+    } else if (minutesSinceScan >= 1) {
+      status = `Scanned ${formatAge(minutesSinceScan * MINUTE)}`;
+    }
+
+    return `<div class="panel-footer"><span class="panel-footer-status">${status}</span>
+      <button type="button" class="panel-link-button" data-act="scan" ${phase === "list" ? "" : "disabled"}>Scan Again <kbd>${shortcutKey}R</kbd></button>
+      <button type="button" class="panel-link-button" data-act="quit">Quit <kbd>${shortcutKey}Q</kbd></button></div>`;
   }
 
-  let gaugeValues = { mem: 61, cpu: 14, gpu: 6 };
-  function draw() {
+  function phaseMarkup() {
+    if (phase === "cleaning") {
+      return cleaningMarkup();
+    }
+    if (phase === "done") {
+      return resultMarkup();
+    }
+    return rowsMarkup();
+  }
+
+  function rememberFocus() {
     const active = document.activeElement;
-    const hadFocus = panel.contains(active);
-    if (hadFocus) focusKey = active.dataset.key || active.dataset.open || active.dataset.act || active.dataset.mode || null;
-    let body = `<div class="p-head">${icon("laptop")}<span>MacBook Air</span></div>
-      <div class="p-sec gauges">${gauge("mem", "Memory", gaugeValues.mem, "#3b7de8")}${gauge("cpu", "CPU", gaugeValues.cpu, "#2fb99c")}${gauge("gpu", "GPU", gaugeValues.gpu, "#2fb99c")}</div>`;
-    body += header();
-    if (phase === "list" || phase === "scanning") body += `<div class="p-sec" style="padding:4px 0">${rows()}</div>`;
-    else if (phase === "cleaning") body += cleaning();
-    else if (phase === "done") body += result();
-    body += topApps();
-    scroller.innerHTML = body;
-    const old = panel.querySelector(".p-foot");
-    if (old) old.remove();
-    panel.insertAdjacentHTML("beforeend", foot());
-    $("mb-free").textContent = bytes(free);
-    button.setAttribute("aria-label", `Swab, ${bytes(free)} free`);
-    if (hadFocus && focusKey && !panel.contains(document.activeElement)) {
-      const el = panel.querySelector(`[data-key="${focusKey}"],[data-open="${focusKey}"],[data-act="${focusKey}"],[data-mode="${focusKey}"]`);
-      if (el && !el.disabled) el.focus({ preventScroll: true });
+    if (!panel.contains(active)) {
+      return false;
     }
+
+    const data = active.dataset;
+    focusedKey = data.key || data.open || data.act || data.mode || null;
+    return true;
   }
 
-  // ---- gauges, every 2 s while the panel is open ----
-  function drift(v, lo, hi, step) { return Math.min(hi, Math.max(lo, v + (Math.random() - 0.5) * step)); }
-  setInterval(() => {
-    if (panel.hidden || document.hidden || reduced) return;
-    gaugeValues = { mem: drift(gaugeValues.mem, 52, 74, 5), cpu: drift(gaugeValues.cpu, 4, 38, 10), gpu: drift(gaugeValues.gpu, 1, 22, 6) };
-    for (const [id, v] of Object.entries(gaugeValues)) {
-      const g = $(`g-${id}`);
-      if (!g) continue;
-      g.querySelector(".g-val").setAttribute("stroke-dashoffset", 122.5 * (1 - v / 100));
-      g.querySelector(".g-num span").textContent = Math.round(v);
-      const sub = g.querySelector(".g-sub");
-      if (sub) sub.textContent = `${(16 * v / 100).toFixed(1)} GB of 16 GB`;
-    }
-  }, 2000);
-
-  // ---- actions ----
-  function scan() {
-    phase = "scanning";
-    cats.forEach((c) => { c.shown = false; c.expanded = false; });
-    draw();
-    let n = 0;
-    const step = () => {
-      if (n < cats.length) { cats[n++].shown = true; draw(); setTimeout(step, reduced ? 0 : 140); }
-      else { phase = "list"; scannedAt = Date.now(); draw(); if (document.activeElement === scroller) focusFirst(); }
-    };
-    setTimeout(step, reduced ? 0 : 250);
-  }
-
-  // focus the first row; while the scan runs, hold focus on the panel itself
-  function focusFirst() {
-    const first = scroller.querySelector(".rows input:not([disabled])");
-    (first || scroller).focus({ preventScroll: true });
-  }
-
-  let opener = null;
-  function openPanel() {
-    panel.hidden = false;
-    stage.classList.add("opened");
-    button.setAttribute("aria-expanded", "true");
-    if (!openPanel.done) { openPanel.done = true; scan(); } else draw();
-    placeHint();
-    scroller.scrollTop = 0;
-    focusFirst();
-  }
-  function closePanel() {
-    if (phase === "cleaning" || !dialog.hidden) return;
-    panel.hidden = true;
-    button.setAttribute("aria-expanded", "false");
-    button.focus({ preventScroll: true });
-  }
-
-  function confirmOpen() {
-    if (phase !== "list" || ready() === 0) return;
-    let del = 0, tr = 0;
-    for (const c of cats) for (const i of c.items) if (i.ticked && !i.open) c.trash ? tr++ : del++;
-    const parts = [];
-    if (del) parts.push(`${plural(del, "item")} will be deleted permanently and cannot be recovered.`);
-    if (tr) parts.push(`${plural(tr, "item")} will be moved to the Trash.`);
-    $("dlg-title").textContent = `Clean up ${bytes(ready())}?`;
-    $("dlg-text").textContent = parts.join(" ");
-    opener = document.activeElement;
-    veil.hidden = false; dialog.hidden = false;
-    scroller.inert = true;
-    $("dlg-cancel").focus({ preventScroll: true });
-  }
-  function confirmClose() {
-    veil.hidden = true; dialog.hidden = true;
-    scroller.inert = false;
-    if (opener && panel.contains(opener)) opener.focus({ preventScroll: true });
-  }
-
-  function clean() {
-    confirmClose();
-    const queue = [];
-    for (const c of cats) for (const i of c.items) if (i.ticked && !i.open) queue.push([c, i]);
-    run = { total: queue.reduce((s, [, i]) => s + i.size, 0), freed: 0, deleted: 0, trashed: 0, trashedCount: 0,
-      byCat: cats.map((c) => ({ cat: c, count: 0, bytes: 0 })), current: null, stopping: false, stopped: false };
-    phase = "cleaning";
-    draw();
-    scroller.scrollTop = 0;
-    panel.querySelector('[data-act="stop"]').focus({ preventScroll: true });
-    const tick = reduced ? 120 : Math.max(140, 3400 / queue.length);
-    const next = () => {
-      if (run.stopping) { run.stopped = true; return finish(); }
-      const job = queue.shift();
-      if (!job) return finish();
-      const [c, i] = job;
-      run.current = i.name;
-      run.freed += i.size;
-      const b = run.byCat.find((x) => x.cat === c);
-      b.count++; b.bytes += i.size;
-      if (c.trash) { run.trashed += i.size; run.trashedCount++; } else { run.deleted += i.size; free += i.size; }
-      c.items = c.items.filter((x) => x !== i);
-      draw();
-      setTimeout(next, tick);
-    };
-    setTimeout(next, tick);
-  }
-  function finish() {
-    phase = "done";
-    $("demo-reset") && ($("demo-reset").hidden = false);
-    draw();
-    scroller.scrollTop = 0;
-    const done = panel.querySelector('[data-act="done"]');
-    if (done) done.focus({ preventScroll: true });
-  }
-
-  function setTick(key, on) {
-    const cat = cats.find((c) => c.id === key);
-    if (cat) live(cat).forEach((i) => (i.ticked = on));
-    else for (const c of cats) for (const i of c.items) if (i.key === key) i.ticked = on;
-    draw();
-  }
-
-  // the hint's arrow points at Swab's item, wherever the menu bar puts it
-  const hint = $("hint");
-  function placeHint() {
-    if (!hint) return;
-    const s = stage.getBoundingClientRect(), b = button.getBoundingClientRect();
-    hint.style.right = `${Math.max(8, s.right - (b.left + b.width / 2) - 22)}px`;
-    // the panel hangs under the item, kept inside the desktop
-    if (innerWidth > 640) panel.style.right = `${Math.max(8, s.right - (b.left + b.width / 2) - panel.offsetWidth / 2 || 8)}px`;
-  }
-  placeHint();
-  addEventListener("resize", placeHint);
-
-  // ---- events ----
-  button.addEventListener("click", () => (panel.hidden ? openPanel() : closePanel()));
-  button.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); closePanel(); } });
-  document.addEventListener("pointerdown", (e) => {
-    if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) closePanel();
-  });
-  panel.addEventListener("change", (e) => { if (e.target.dataset.key) setTick(e.target.dataset.key, e.target.checked); });
-  panel.addEventListener("click", (e) => {
-    const t = e.target.closest("button");
-    if (!t || t.disabled) return;
-    if (t.dataset.open) { const c = cats.find((x) => x.id === t.dataset.open); c.expanded = !c.expanded; draw(); }
-    else if (t.dataset.mode) { appMode = t.dataset.mode; draw(); }
-    else if (t.id === "dlg-cancel") confirmClose();
-    else if (t.id === "dlg-clean") clean();
-    else switch (t.dataset.act) {
-      case "clean": confirmOpen(); break;
-      case "stop": run.stopping = true; draw(); break;
-      case "done": phase = "list"; run = null; scannedAt = Date.now(); draw(); break;
-      case "scan": scan(); break;
-      case "quit": closePanel(); break;
-    }
-  });
-  // set the indeterminate marks after each draw
-  new MutationObserver(() => {
-    for (const c of cats) {
-      const box = panel.querySelector(`input[data-key="${c.id}"]`);
-      if (box) box.indeterminate = tickState(c) === "some";
-    }
-  }).observe(scroller, { childList: true });
-
-  panel.addEventListener("keydown", (e) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (!dialog.hidden) {
-      // As in the app: Return and Escape cancel; only a click on Clean Up, or ⌘⌫, cleans.
-      if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); confirmClose(); }
-      else if (mod && e.key === "Backspace") { e.preventDefault(); clean(); }
-      else if (e.key === "Tab") { e.preventDefault(); (document.activeElement === $("dlg-cancel") ? $("dlg-clean") : $("dlg-cancel")).focus({ preventScroll: true }); }
+  function restoreFocus() {
+    if (!focusedKey || panel.contains(document.activeElement)) {
       return;
     }
-    if (mod && e.key === "Backspace") { e.preventDefault(); confirmOpen(); return; }
-    if (mod && (e.key === "r" || e.key === "R")) { e.preventDefault(); if (phase === "list") scan(); return; }
-    if (mod && (e.key === "q" || e.key === "Q")) { e.preventDefault(); closePanel(); return; }
-    if (e.key === "Escape") { e.preventDefault(); closePanel(); return; }
-    const t = e.target;
-    if (t === scroller && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); focusFirst(); return; }
-    if (!(t instanceof HTMLInputElement) && !t.dataset.open) return;
+
+    const selector = ["key", "open", "act", "mode"].map((name) => `[data-${name}="${focusedKey}"]`).join(",");
+    const element = panel.querySelector(selector);
+    if (element && !element.disabled) {
+      element.focus({ preventScroll: true });
+    }
+  }
+
+  function markMixedTicks() {
+    for (const category of categories) {
+      const box = panel.querySelector(`input[data-key="${category.id}"]`);
+      if (box) {
+        box.indeterminate = tickState(category) === "some";
+      }
+    }
+  }
+
+  function draw() {
+    const hadFocus = rememberFocus();
+
+    const header = `<div class="panel-header">${iconMarkup("laptop")}<span>MacBook Air</span></div>`;
+    const gauges = `<div class="panel-section gauges">
+      ${gaugeMarkup("memory", "Memory", gaugeValues.memory, "#3b7de8")}
+      ${gaugeMarkup("cpu", "CPU", gaugeValues.cpu, "#2fb99c")}
+      ${gaugeMarkup("gpu", "GPU", gaugeValues.gpu, "#2fb99c")}
+    </div>`;
+    panelScroll.innerHTML = header + gauges + figuresMarkup() + phaseMarkup() + busiestAppsMarkup();
+
+    const previousFooter = panel.querySelector(".panel-footer");
+    if (previousFooter) {
+      previousFooter.remove();
+    }
+    panel.insertAdjacentHTML("beforeend", footerMarkup());
+
+    markMixedTicks();
+    byId("menubar-free").textContent = formatBytes(freeSpace);
+    menubarItem.setAttribute("aria-label", `Swab, ${formatBytes(freeSpace)} free`);
+
+    if (hadFocus) {
+      restoreFocus();
+    }
+  }
+
+  function drift(value, lowest, highest, step) {
+    const moved = value + (Math.random() - 0.5) * step;
+    return Math.min(highest, Math.max(lowest, moved));
+  }
+
+  function updateGauges() {
+    if (panel.hidden || document.hidden || prefersReducedMotion) {
+      return;
+    }
+
+    gaugeValues = {
+      memory: drift(gaugeValues.memory, 52, 74, 5),
+      cpu: drift(gaugeValues.cpu, 4, 38, 10),
+      gpu: drift(gaugeValues.gpu, 1, 22, 6),
+    };
+
+    for (const [id, percent] of Object.entries(gaugeValues)) {
+      const gauge = byId(`gauge-${id}`);
+      if (!gauge) {
+        continue;
+      }
+
+      gauge.querySelector(".gauge-value").setAttribute("stroke-dashoffset", GAUGE_ARC_LENGTH * (1 - percent / 100));
+      gauge.querySelector(".gauge-number span").textContent = Math.round(percent);
+
+      const detail = gauge.querySelector(".gauge-detail");
+      if (detail) {
+        detail.textContent = memoryDetail(percent);
+      }
+    }
+  }
+
+  function focusFirstRow() {
+    const firstBox = panelScroll.querySelector(".rows input:not([disabled])");
+    const target = firstBox || panelScroll;
+    target.focus({ preventScroll: true });
+  }
+
+  function scan() {
+    phase = "scanning";
+    for (const category of categories) {
+      category.shown = false;
+      category.expanded = false;
+    }
+    draw();
+
+    const stepDelay = prefersReducedMotion ? 0 : 140;
+    let revealed = 0;
+
+    const revealNext = () => {
+      if (revealed < categories.length) {
+        categories[revealed].shown = true;
+        revealed++;
+        draw();
+        setTimeout(revealNext, stepDelay);
+        return;
+      }
+
+      phase = "list";
+      scannedAt = Date.now();
+      draw();
+
+      if (document.activeElement === panelScroll) {
+        focusFirstRow();
+      }
+    };
+
+    setTimeout(revealNext, prefersReducedMotion ? 0 : 250);
+  }
+
+  function placePanel() {
+    if (!desktopLayout.matches) {
+      panel.style.right = "";
+      return;
+    }
+
+    const desktopBox = desktop.getBoundingClientRect();
+    const itemBox = menubarItem.getBoundingClientRect();
+    const itemCentre = itemBox.left + itemBox.width / 2;
+    const right = desktopBox.right - itemCentre - panel.offsetWidth / 2;
+    panel.style.right = `${Math.max(8, right || 8)}px`;
+  }
+
+  function openPanel() {
+    panel.hidden = false;
+    desktop.classList.add("opened");
+    menubarItem.setAttribute("aria-expanded", "true");
+
+    if (scanDone) {
+      draw();
+    } else {
+      scanDone = true;
+      scan();
+    }
+
+    placePanel();
+    panelScroll.scrollTop = 0;
+    focusFirstRow();
+  }
+
+  function closePanel() {
+    const busy = phase === "cleaning" || !dialog.hidden;
+    if (busy) {
+      return;
+    }
+
+    panel.hidden = true;
+    menubarItem.setAttribute("aria-expanded", "false");
+    menubarItem.focus({ preventScroll: true });
+  }
+
+  function togglePanel() {
+    if (panel.hidden) {
+      openPanel();
+    } else {
+      closePanel();
+    }
+  }
+
+  function openConfirmation() {
+    const ready = readyToGo();
+    if (phase !== "list" || ready === 0) {
+      return;
+    }
+
+    let deletedCount = 0;
+    let trashedCount = 0;
+    for (const category of categories) {
+      for (const item of cleanableItems(category)) {
+        if (!item.ticked) {
+          continue;
+        }
+        if (category.toTrash) {
+          trashedCount++;
+        } else {
+          deletedCount++;
+        }
+      }
+    }
+
+    const sentences = [];
+    if (deletedCount > 0) {
+      sentences.push(`${plural(deletedCount, "item")} will be deleted permanently and cannot be recovered.`);
+    }
+    if (trashedCount > 0) {
+      sentences.push(`${plural(trashedCount, "item")} will be moved to the Trash.`);
+    }
+
+    byId("dialog-title").textContent = `Clean up ${formatBytes(ready)}?`;
+    byId("dialog-text").textContent = sentences.join(" ");
+
+    elementBeforeDialog = document.activeElement;
+    veil.hidden = false;
+    dialog.hidden = false;
+    panelScroll.inert = true;
+    byId("dialog-cancel").focus({ preventScroll: true });
+  }
+
+  function closeConfirmation() {
+    veil.hidden = true;
+    dialog.hidden = true;
+    panelScroll.inert = false;
+
+    if (elementBeforeDialog && panel.contains(elementBeforeDialog)) {
+      elementBeforeDialog.focus({ preventScroll: true });
+    }
+  }
+
+  function finishCleanup() {
+    phase = "done";
+    byId("demo-reset").hidden = false;
+    draw();
+    panelScroll.scrollTop = 0;
+
+    const doneButton = panel.querySelector('[data-act="done"]');
+    if (doneButton) {
+      doneButton.focus({ preventScroll: true });
+    }
+  }
+
+  function removeOne(queue, stepDelay) {
+    if (cleanup.stopping) {
+      cleanup.stopped = true;
+      finishCleanup();
+      return;
+    }
+
+    const next = queue.shift();
+    if (!next) {
+      finishCleanup();
+      return;
+    }
+
+    const { category, item } = next;
+    cleanup.currentName = item.name;
+    cleanup.freedBytes += item.size;
+
+    const entry = cleanup.perCategory.find((candidate) => candidate.category === category);
+    entry.count++;
+    entry.bytes += item.size;
+
+    if (category.toTrash) {
+      cleanup.trashedBytes += item.size;
+      cleanup.trashedCount++;
+    } else {
+      cleanup.deletedBytes += item.size;
+      freeSpace += item.size;
+    }
+
+    category.items = category.items.filter((candidate) => candidate !== item);
+    draw();
+    setTimeout(() => removeOne(queue, stepDelay), stepDelay);
+  }
+
+  function startCleanup() {
+    closeConfirmation();
+
+    const queue = [];
+    for (const category of categories) {
+      for (const item of cleanableItems(category)) {
+        if (item.ticked) {
+          queue.push({ category, item });
+        }
+      }
+    }
+
+    cleanup = {
+      totalBytes: queue.reduce((total, entry) => total + entry.item.size, 0),
+      freedBytes: 0,
+      deletedBytes: 0,
+      trashedBytes: 0,
+      trashedCount: 0,
+      perCategory: categories.map((category) => ({ category, count: 0, bytes: 0 })),
+      currentName: null,
+      stopping: false,
+      stopped: false,
+    };
+
+    phase = "cleaning";
+    draw();
+    panelScroll.scrollTop = 0;
+    panel.querySelector('[data-act="stop"]').focus({ preventScroll: true });
+
+    const stepDelay = prefersReducedMotion ? 120 : Math.max(140, 3400 / queue.length);
+    setTimeout(() => removeOne(queue, stepDelay), stepDelay);
+  }
+
+  function setTick(key, ticked) {
+    const category = categories.find((candidate) => candidate.id === key);
+
+    if (category) {
+      for (const item of cleanableItems(category)) {
+        item.ticked = ticked;
+      }
+    } else {
+      for (const candidate of categories) {
+        for (const item of candidate.items) {
+          if (item.key === key) {
+            item.ticked = ticked;
+          }
+        }
+      }
+    }
+
+    draw();
+  }
+
+  function handlePanelButton(button) {
+    if (button.dataset.open) {
+      const category = categories.find((candidate) => candidate.id === button.dataset.open);
+      category.expanded = !category.expanded;
+      draw();
+      return;
+    }
+
+    if (button.dataset.mode) {
+      busiestBy = button.dataset.mode;
+      draw();
+      return;
+    }
+
+    if (button.id === "dialog-cancel") {
+      closeConfirmation();
+      return;
+    }
+
+    if (button.id === "dialog-clean") {
+      startCleanup();
+      return;
+    }
+
+    const action = button.dataset.act;
+    if (action === "clean") {
+      openConfirmation();
+    } else if (action === "stop") {
+      cleanup.stopping = true;
+      draw();
+    } else if (action === "done") {
+      phase = "list";
+      cleanup = null;
+      scannedAt = Date.now();
+      draw();
+      focusFirstRow();
+    } else if (action === "scan") {
+      scan();
+    } else if (action === "quit") {
+      closePanel();
+    }
+  }
+
+  function keepRowInView(row) {
+    const rowBox = row.getBoundingClientRect();
+    const viewBox = panelScroll.getBoundingClientRect();
+
+    if (rowBox.top < viewBox.top) {
+      panelScroll.scrollTop -= viewBox.top - rowBox.top;
+    } else if (rowBox.bottom > viewBox.bottom) {
+      panelScroll.scrollTop += rowBox.bottom - viewBox.bottom;
+    }
+  }
+
+  function handleDialogKey(event, withCommand) {
+    const cancels = event.key === "Enter" || event.key === "Escape";
+
+    if (cancels) {
+      event.preventDefault();
+      closeConfirmation();
+    } else if (withCommand && event.key === "Backspace") {
+      event.preventDefault();
+      startCleanup();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      const cancelButton = byId("dialog-cancel");
+      const other = document.activeElement === cancelButton ? byId("dialog-clean") : cancelButton;
+      other.focus({ preventScroll: true });
+    }
+  }
+
+  function handleRowKey(event) {
+    const target = event.target;
     const boxes = [...panel.querySelectorAll(".rows input[type=checkbox]")];
-    const idx = boxes.indexOf(t);
-    const key = t.dataset.key || t.dataset.open;
-    const cat = cats.find((c) => c.id === key) || cats.find((c) => c.items.some((i) => i.key === key));
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const n = boxes[Math.min(boxes.length - 1, Math.max(0, idx + (e.key === "ArrowDown" ? 1 : -1)))];
-      if (n) { n.focus({ preventScroll: true }); const r = n.closest(".row").getBoundingClientRect(), v = scroller.getBoundingClientRect(); if (r.top < v.top) scroller.scrollTop -= v.top - r.top; else if (r.bottom > v.bottom) scroller.scrollTop += r.bottom - v.bottom; }
-    } else if ((e.key === "ArrowRight" || e.key === "Enter") && cat && cat.id === key) {
-      e.preventDefault(); cat.expanded = true; draw();
-    } else if (e.key === "ArrowLeft" && cat) {
-      e.preventDefault(); cat.expanded = false; focusKey = cat.id; draw();
-      const b = panel.querySelector(`input[data-key="${cat.id}"]`); if (b) b.focus({ preventScroll: true });
+    const position = boxes.indexOf(target);
+    const key = target.dataset.key || target.dataset.open;
+    const ownCategory = categories.find((category) => category.id === key);
+    const parentCategory = ownCategory || categories.find((category) => category.items.some((item) => item.key === key));
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const nextPosition = Math.min(boxes.length - 1, Math.max(0, position + step));
+      const nextBox = boxes[nextPosition];
+      if (nextBox) {
+        nextBox.focus({ preventScroll: true });
+        keepRowInView(nextBox.closest(".row"));
+      }
+      return;
+    }
+
+    const opens = event.key === "ArrowRight" || event.key === "Enter";
+    if (opens && ownCategory) {
+      event.preventDefault();
+      ownCategory.expanded = true;
+      draw();
+      return;
+    }
+
+    if (event.key === "ArrowLeft" && parentCategory) {
+      event.preventDefault();
+      parentCategory.expanded = false;
+      focusedKey = parentCategory.id;
+      draw();
+
+      const categoryBox = panel.querySelector(`input[data-key="${parentCategory.id}"]`);
+      if (categoryBox) {
+        categoryBox.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function handlePanelKey(event) {
+    const withCommand = event.metaKey || event.ctrlKey;
+
+    if (!dialog.hidden) {
+      handleDialogKey(event, withCommand);
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (withCommand && event.key === "Backspace") {
+      event.preventDefault();
+      openConfirmation();
+      return;
+    }
+    if (withCommand && key === "r") {
+      event.preventDefault();
+      if (phase === "list") {
+        scan();
+      }
+      return;
+    }
+    if ((withCommand && key === "q") || event.key === "Escape") {
+      event.preventDefault();
+      closePanel();
+      return;
+    }
+
+    const arrowVertical = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (event.target === panelScroll && arrowVertical) {
+      event.preventDefault();
+      focusFirstRow();
+      return;
+    }
+
+    const onRowControl = event.target instanceof HTMLInputElement || event.target.dataset.open;
+    if (onRowControl) {
+      handleRowKey(event);
+    }
+  }
+
+  function closeOpenMenus(event) {
+    for (const menu of document.querySelectorAll("details[open]")) {
+      if (!menu.contains(event.target)) {
+        menu.open = false;
+      }
+    }
+  }
+
+  function closePanelOnOutsideClick(event) {
+    const insidePanel = panel.contains(event.target);
+    const onItem = menubarItem.contains(event.target);
+    const onOpener = event.target.closest("#notification-open, #dock-swab");
+
+    if (!panel.hidden && !insidePanel && !onItem && !onOpener) {
+      closePanel();
+    }
+  }
+
+  function showClock() {
+    if (!clock) {
+      return;
+    }
+
+    const now = new Date();
+    const language = document.documentElement.lang || "en";
+    const day = now.toLocaleDateString(language, { weekday: "short", day: "numeric", month: "short" });
+    const time = now.toLocaleTimeString(language, { hour: "numeric", minute: "2-digit" });
+    clock.textContent = `${day.replace(/,/g, "")} ${time}`;
+    clock.dateTime = now.toISOString();
+  }
+
+  function resetDemo() {
+    startFresh();
+    byId("demo-reset").hidden = true;
+    scanDone = true;
+
+    if (panel.hidden) {
+      openPanel();
+    } else {
+      draw();
+    }
+  }
+
+  startFresh();
+  showClock();
+  setInterval(showClock, 15000);
+  setInterval(updateGauges, 2000);
+
+  addEventListener("resize", placePanel);
+  document.addEventListener("pointerdown", closeOpenMenus);
+  document.addEventListener("pointerdown", closePanelOnOutsideClick);
+  document.addEventListener("swab-language", showClock);
+
+  menubarItem.addEventListener("click", togglePanel);
+  menubarItem.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !panel.hidden) {
+      event.preventDefault();
+      closePanel();
     }
   });
 
-  const reset = $("demo-reset");
-  if (reset) reset.addEventListener("click", () => { fresh(); reset.hidden = true; openPanel.done = true; if (panel.hidden) openPanel(); else draw(); });
+  for (const opener of [byId("notification-open"), byId("dock-swab")]) {
+    if (opener) {
+      opener.addEventListener("click", openPanel);
+    }
+  }
+
+  panel.addEventListener("change", (event) => {
+    if (event.target.dataset.key) {
+      setTick(event.target.dataset.key, event.target.checked);
+    }
+  });
+
+  panel.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (button && !button.disabled) {
+      handlePanelButton(button);
+    }
+  });
+
+  panel.addEventListener("keydown", handlePanelKey);
+  byId("demo-reset").addEventListener("click", resetDemo);
 })();
