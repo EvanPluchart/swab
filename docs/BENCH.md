@@ -8,8 +8,11 @@ read only. Tools: `cargo run --release -p swab-core --example scan_time` (the en
 
 | Data | v1 (`21a41c3`) | v2 | |
 | --- | --- | --- | --- |
-| Synthetic home, 218,600 files, cloned pnpm store (`HOME=… scan_time`, 5 runs) | 370–412 ms | 153–171 ms | v1 built in a worktree, same data |
+| Synthetic home, 218,600 files, cloned pnpm store (`HOME=… scan_time`, 5 runs) | 370–412 ms | 312–360 ms | v1 built in a worktree, same data; v2 reads each store file's private bytes |
 | This Mac, before the owner's first clean-up (2026-11-28 14:51) | 4.1–4.3 s (6.5 s cold) | 1.7–1.9 s, not comparable | the pnpm store was being emptied around these v2 runs (its folder changed at 14:52:11): not established as the same data |
+
+An earlier v2 figure, 153–171 ms, was measured while the developer-downloads rule did not ask for the
+private bytes (a slip, fixed before the first release): the clone check costs about half the gain.
 
 v2 shares the folders still to read between 3 threads, so one big item (a 7 GB store) no longer runs
 on one thread; one `lstat` per entry, plus one `getattrlist` per file only where clones happen.
