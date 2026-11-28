@@ -62,7 +62,7 @@ if [ "${SWAB_SKIP_LAUNCH_CHECK:-}" != 1 ]; then
   # The bundle's own process: one with its path that did not exist before `open`. The owner may run
   # Swab from this very bundle; that process is never picked, so never killed.
   exe="$(cd "$app" && pwd -P)/Contents/MacOS/swab"
-  before=" $(pgrep -f "^$exe" | tr '\n' ' ') "
+  before=" $({ pgrep -f "^$exe" || true; } | tr '\n' ' ') "
   pid=
   trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$icons"' EXIT
   open -n "$app"
