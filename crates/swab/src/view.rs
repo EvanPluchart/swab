@@ -363,7 +363,8 @@ impl Swab {
         self.rows_changed();
         let live = Arc::new(Mutex::new(Live::default()));
         let running = self.startup.running.clone();
-        let slow = self.startup.demo_slow;
+        // A demonstration clean-up slows the clean-up only, so its capture catches it.
+        let slow = self.startup.demo_slow.filter(|_| !self.startup.demo_clean);
         let shared = live.clone();
         let work = cx.background_spawn(async move {
             let running = running.unwrap_or_else(apps::running);
@@ -840,16 +841,17 @@ impl Swab {
     }
 
     fn header(&self, colors: Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let scanning = matches!(self.phase, Phase::Scanning);
         let ready = self.scan.selected_size();
         let free_text = self
             .space
             .map_or("—".to_string(), |space| format::bytes(space.free));
-        let ready_text = if scanning && ready == 0 {
-            "…".to_string()
-        } else {
-            format::bytes(ready)
+        let (ready_text, ready_word) = match &self.phase {
+            Phase::Done(report) => (format::bytes(report.deleted_bytes), "freed"),
+            Phase::Cleaning(cleaning) => (format::bytes(cleaning.total_bytes), "to free"),
+            Phase::Scanning if ready == 0 => ("…".to_string(), "ready"),
+            _ => (format::bytes(ready), "ready"),
         };
+        let settled = matches!(self.phase, Phase::Scanning | Phase::Ready);
         v_flex()
             .gap_3()
             .px_4()
@@ -873,12 +875,23 @@ impl Swab {
                             .gap_1()
                             .text_color(colors.ready)
                             .child(div().text_xl().font_semibold().child(ready_text))
-                            .child(div().pb_0p5().child("ready")),
+                            .child(div().pb_0p5().child(ready_word)),
                     ),
             )
-            .child(disk_bar(self.space, ready, colors))
-            .child(self.sentence(colors))
-            .child(self.primary_button(cx))
+            .child(disk_bar(
+                self.space,
+                if matches!(self.phase, Phase::Done(_)) {
+                    0
+                } else {
+                    ready
+                },
+                colors,
+            ))
+            .when(settled, |header| {
+                header
+                    .child(self.sentence(colors))
+                    .child(self.primary_button(cx))
+            })
     }
 
     /// One sentence with the answer: how much, mostly from where, and what is free after.
@@ -1282,7 +1295,7 @@ impl Swab {
         let status = if item.in_use {
             Some(format!("{name} is open: quit it to clean this"))
         } else if item.manual {
-            Some("reinstalled by hand if removed".to_string())
+            Some("Comes back only if you reinstall it".to_string())
         } else {
             None
         };
@@ -1340,7 +1353,7 @@ impl Swab {
                                     .gap_1()
                                     .text_xs()
                                     .text_color(colors.muted)
-                                    .child(used)
+                                    .when(status.is_none(), |row| row.child(used))
                                     .when_some(status, |row, text| {
                                         row.child(
                                             div()
@@ -1349,7 +1362,7 @@ impl Swab {
                                                 .overflow_hidden()
                                                 .text_ellipsis()
                                                 .whitespace_nowrap()
-                                                .child(format!("· {text}")),
+                                                .child(text),
                                         )
                                     }),
                             ),
@@ -1677,15 +1690,15 @@ fn result_screen(
         );
     };
     if let (Some(before), Some(after)) = (report.free_before, report.free_after) {
+        let measured = after.saturating_sub(before);
         line(
             format!(
-                "Free space went from {} to {}.",
-                format::bytes(before),
-                format::bytes(after)
+                "macOS now shows {} free, {} more than before.",
+                format::bytes(after),
+                format::bytes(measured)
             ),
             colors.fg,
         );
-        let measured = after.saturating_sub(before);
         if report.deleted_bytes > 0 && measured < report.deleted_bytes / 10 * 7 {
             line(
                 "macOS is still giving some of that space back; it can take a minute to show."
