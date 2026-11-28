@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- Source of site/og.png (1200x630) and site/apple-touch-icon.png (180x180, ?icon).
+     Render: playwright-cli screenshot at that viewport size. -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; }
+  body { width: 1200px; height: 630px; display: flex; align-items: center; gap: 64px; padding: 0 96px; box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; color: #fff;
+    background: radial-gradient(90% 120% at 0% 0%, #1f8f7c 0%, transparent 60%), radial-gradient(80% 100% at 100% 100%, #1d4fb8 0%, transparent 60%), #0b1820; }
+  img { width: 260px; height: 260px; filter: drop-shadow(0 24px 40px rgba(0,0,0,.45)); }
+  h1 { font-size: 92px; margin: 0; letter-spacing: -0.03em; }
+  p { font-size: 40px; margin: 12px 0 0; line-height: 1.25; color: rgba(255,255,255,.86); max-width: 640px; }
+  body.icon { width: 180px; height: 180px; padding: 0; background: #fff; justify-content: center; }
+  body.icon img { width: 224px; height: 224px; filter: none; margin: -22px; }
+  body.icon div { display: none; }
+</style></head>
+<body><img src="../../assets/icon/swab.svg" alt=""><div><h1>Swab</h1><p>Free up space on your Mac, safely. Only what you tick goes.</p></div>
+<script>if (location.search.includes("icon")) document.body.className = "icon";</script></body></html>

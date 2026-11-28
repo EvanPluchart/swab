@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "UI-06": "System font on purpose: Swab is a native macOS app (docs/site/DESIGN.md).",
+    "UI-04": "Radial gradients are the simulated desktop's wallpaper, part of the demo.",
+    "UI-18": "Backdrop blur imitates macOS's menu bar and panel vibrancy in the demo; the sticky top bar keeps it so text under it stays readable.",
+    "UI-17": "The repeated shadow is one component, the frozen panel piece, shown eight times.",
+    "CONV-05": "Category tints mirror the app's own colours, light and dark.",
+    "UI-24": "cubic-bezier(0.2, 0.8, 0.2, 1) stays within 0..1: it does not overshoot.",
+    "UI-25": "The arrows are keyboard keys inside <kbd> (→ opens), not CTA chrome.",
+    "COPY-02": "« Libérez » is the product's job (free up space), not a sales verb."
+  }
+}
