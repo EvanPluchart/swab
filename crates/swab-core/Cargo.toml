@@ -1,0 +1,21 @@
+[package]
+name = "swab-core"
+description = "Swab's engine: the catalogue of what can be cleaned, the scan and the clean-up."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# statvfs for the disk's free space; already in the lock through GPUI.
+rustix = { version = "1", features = ["fs"] }
+
+# The macOS Trash; already in the lock through GPUI.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSError", "NSString"] }
+
+[dev-dependencies]
+tempfile = "3"
