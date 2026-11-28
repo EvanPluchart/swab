@@ -49,6 +49,9 @@ pub struct Rule {
     pub roots: Vec<PathBuf>,
     /// Entry names left out in [`Mode::Children`] (another rule shows them).
     pub exclude: &'static [&'static str],
+    /// Entry names that do not come back by themselves (they must be reinstalled by hand): unticked by
+    /// default whatever the rule's safety.
+    pub manual: &'static [&'static str],
     pub filter: Option<Filter>,
 }
 
@@ -77,6 +80,7 @@ pub fn macos(home: &Path) -> Vec<Rule> {
             mode: Mode::Children,
             roots: vec![at(".Trash")],
             exclude: &[],
+            manual: &[],
             filter: None,
         },
         Rule {
@@ -89,6 +93,16 @@ pub fn macos(home: &Path) -> Vec<Rule> {
             roots: vec![at("Library/Caches")],
             // Shown under "Package manager caches".
             exclude: &["Homebrew", "pip", "CocoaPods", "Yarn"],
+            // Downloaded browsers and runtimes, and Poetry's virtual environments: tools do not fetch
+            // them again on their own.
+            manual: &[
+                "ms-playwright",
+                "ms-playwright-go",
+                "Cypress",
+                "pypoetry",
+                "electron",
+                "puppeteer",
+            ],
             filter: None,
         },
         Rule {
@@ -100,6 +114,7 @@ pub fn macos(home: &Path) -> Vec<Rule> {
             mode: Mode::Children,
             roots: vec![at("Library/Logs")],
             exclude: &[],
+            manual: &[],
             filter: None,
         },
         Rule {
@@ -118,6 +133,7 @@ pub fn macos(home: &Path) -> Vec<Rule> {
                 dev("CoreSimulator/Caches"),
             ],
             exclude: &[],
+            manual: &[],
             filter: None,
         },
         Rule {
@@ -129,6 +145,7 @@ pub fn macos(home: &Path) -> Vec<Rule> {
             mode: Mode::Children,
             roots: vec![dev("Xcode/Archives")],
             exclude: &[],
+            manual: &[],
             filter: None,
         },
         Rule {
@@ -150,6 +167,7 @@ pub fn macos(home: &Path) -> Vec<Rule> {
                 at(".cargo/registry/cache"),
             ],
             exclude: &[],
+            manual: &[],
             filter: None,
         },
         Rule {
@@ -161,6 +179,7 @@ pub fn macos(home: &Path) -> Vec<Rule> {
             mode: Mode::Children,
             roots: vec![at("Downloads")],
             exclude: &[],
+            manual: &[],
             filter: Some(Filter {
                 extensions: &["dmg", "pkg", "zip"],
                 older_than: Duration::from_secs(30 * 24 * 60 * 60),

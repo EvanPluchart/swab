@@ -51,7 +51,6 @@ guarantees are tested on temporary folders without a window.
   the app never triggers a macOS folder-access prompt.
 - **No CI and no disk image in v1**: the repository is private (Actions minutes) and nothing is published
   yet; `scripts/bundle-macos.sh` builds `dist/Swab.app` only.
-- **No app icon yet**: the bundle has the generic icon until Swab has its own art.
 
 ## D-005 — Safety of the clean-up
 
@@ -60,3 +59,21 @@ rule's folders both as written and once its parent's links are resolved, the fol
 link, the item not a symbolic link. `remove_dir_all` does not follow links inside a folder. During
 development nothing is cleaned on the real Mac: removals are tested on temporary folders, and the Trash
 with a stand-in.
+
+## D-006 — Second round, after the supervising session's review
+
+- **Caches that do not regenerate**: `ms-playwright`, `ms-playwright-go`, `Cypress`, `pypoetry`, `electron`
+  and `puppeteer` under `~/Library/Caches` start unticked and say "Reinstalled by hand if removed"
+  (`Rule::manual`). A partly ticked category shows "N of M ticked" under its size, since the kit's
+  checkbox has no mixed state.
+- **Full Disk Access**: each skipped-folder warning has an "Open Privacy Settings" button
+  (`x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`) and says to quit and reopen
+  Swab afterwards. A run from a terminal inherits the terminal's access instead.
+- **Contrast**: the Safe / Review labels are tinted chips with the theme's text colour, not white on green
+  or yellow; the warning colour is kept for the icon only.
+- **Captures pin the theme and the expanded row** with `SWAB_APPEARANCE` and `SWAB_EXPAND`, read once at
+  start; a pinned theme stops following the system for that run.
+- **The icon** is Swab's own: a teal-to-blue tile, one white wipe and a sparkle (`assets/icon/swab.svg`).
+  `scripts/bundle-macos.sh` renders it with AppKit (`scripts/render-icon.swift`) and `iconutil`; the
+  `.icns` is a build product, not committed.
+- **The window opens 760 × 800** so an expanded category fits under the list's first rows.

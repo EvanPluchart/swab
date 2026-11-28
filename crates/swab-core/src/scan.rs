@@ -14,6 +14,8 @@ pub struct Item {
     /// The newest modification inside it.
     pub modified: Option<SystemTime>,
     pub selected: bool,
+    /// It does not come back by itself (see [`Rule::manual`]).
+    pub manual: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -114,6 +116,7 @@ fn scan_rule(rule: Rule, now: SystemTime) -> Category {
                     size,
                     modified,
                     selected,
+                    manual: false,
                 });
             }
             Mode::Children => {
@@ -151,12 +154,14 @@ fn scan_rule(rule: Rule, now: SystemTime) -> Category {
                             continue;
                         }
                     }
+                    let manual = rule.manual.iter().any(|m| name == *m);
                     let (size, modified) = measure(&path, &meta, &mut skipped);
                     items.push(Item {
                         path,
                         size,
                         modified,
-                        selected,
+                        selected: selected && !manual,
+                        manual,
                     });
                 }
             }

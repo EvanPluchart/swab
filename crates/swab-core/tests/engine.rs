@@ -20,6 +20,7 @@ fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec
         mode,
         roots,
         exclude: &[],
+        manual: &[],
         filter: None,
     }
 }
@@ -378,4 +379,52 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
             rule.id
         );
     }
+}
+
+#[test]
+fn caches_that_do_not_come_back_start_unticked() {
+    let home = tempfile::tempdir().unwrap();
+    let caches = home.path().join("Library/Caches");
+    for name in ["ms-playwright", "pypoetry", "com.example.app"] {
+        write(&caches.join(name).join("blob"), 3000);
+    }
+    let rules: Vec<Rule> = catalog::macos(home.path())
+        .into_iter()
+        .filter(|r| r.id == "app-caches")
+        .collect();
+    let found = scan::scan(rules);
+    let ticks: Vec<(String, bool, bool)> = {
+        let mut ticks: Vec<_> = found.categories[0]
+            .items
+            .iter()
+            .map(|item| {
+                (
+                    item.path
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    item.selected,
+                    item.manual,
+                )
+            })
+            .collect();
+        ticks.sort();
+        ticks
+    };
+    assert_eq!(
+        ticks,
+        [
+            ("com.example.app".into(), true, false),
+            ("ms-playwright".into(), false, true),
+            ("pypoetry".into(), false, true),
+        ]
+    );
+    // The list stays short: six names, each a direct child of the caches folder.
+    let manual = catalog::macos(home.path())
+        .into_iter()
+        .find(|r| r.id == "app-caches")
+        .unwrap()
+        .manual;
+    assert_eq!(manual.len(), 6);
 }

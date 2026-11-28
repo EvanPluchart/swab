@@ -17,7 +17,15 @@ Written in Rust with [GPUI](https://www.gpui.rs/). macOS only for now.
 5. **Clean Up…** says how many items go, how much space, and which are deleted for good, then waits for
    your confirmation. Afterwards it shows the space freed.
 
-A folder macOS will not let Swab read (without Full Disk Access) is reported and skipped.
+A folder macOS will not let Swab read is reported and skipped, with a button that opens the Full Disk
+Access settings; Swab reads those folders once it has access and has been quit and reopened.
+
+A few caches do not come back by themselves (Playwright's and Puppeteer's browsers, Cypress, Electron,
+Poetry's virtual environments): they start unticked and their row says they must be reinstalled by hand.
+
+| Light | An expanded category |
+| --- | --- |
+| ![Light theme](docs/screenshots/v1-light.png) | ![An expanded category](docs/screenshots/v1-expanded-light.png) |
 
 ## What it cleans
 
@@ -43,7 +51,8 @@ tools.
 cargo run --release -p swab        # run it
 cargo test                         # engine and window tests, on temporary folders only
 scripts/bundle-macos.sh            # dist/Swab.app, launched once to check it opens
-scripts/capture.sh out.png         # scan this Mac (read only) and capture the window
+scripts/capture.sh out.png         # scan this Mac (read only) and capture the window;
+                                   # SWAB_APPEARANCE=light|dark, SWAB_EXPAND=<rule id>
 ```
 
 ## Licence

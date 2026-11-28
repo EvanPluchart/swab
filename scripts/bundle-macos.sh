@@ -16,6 +16,17 @@ minos=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ {found = 1} found && $1 == 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/swab"
+
+# The icon, rendered from assets/icon/swab.svg at every size macOS asks for.
+icons=$(mktemp -d -t swab-icon)
+trap 'rm -rf "$icons"' EXIT
+swiftc -O -o "$icons/render" scripts/render-icon.swift
+mkdir "$icons/swab.iconset"
+for size in 16 32 128 256 512; do
+  "$icons/render" assets/icon/swab.svg "$icons/swab.iconset/icon_${size}x${size}.png" "$size"
+  "$icons/render" assets/icon/swab.svg "$icons/swab.iconset/icon_${size}x${size}@2x.png" "$((size * 2))"
+done
+iconutil -c icns -o "$app/Contents/Resources/swab.icns" "$icons/swab.iconset"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,6 +39,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleIconFile</key><string>swab</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>LSMinimumSystemVersion</key><string>$minos</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
@@ -49,7 +61,7 @@ if [ "${SWAB_SKIP_LAUNCH_CHECK:-}" != 1 ]; then
   # The bundle's own process, found by its path: another Swab may be open and is not touched.
   exe="$(cd "$app" && pwd -P)/Contents/MacOS/swab"
   pid=
-  trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null' EXIT
+  trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$icons"' EXIT
   open -n "$app"
   window=
   for _ in $(seq 30); do

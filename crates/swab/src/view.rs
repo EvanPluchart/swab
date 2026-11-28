@@ -14,9 +14,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
-    div, px,
+    AnyElement, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, Window, div, px,
 };
 use swab_core::catalog::{self, Action, Safety};
 use swab_core::disk::{self, Space};
@@ -26,6 +26,30 @@ use swab_core::{Category, Scan};
 /// Rows shown under an expanded category; the rest is counted.
 // ponytail: a plain list, a virtual list if a category ever holds thousands of items.
 const MAX_ROWS: usize = 200;
+
+/// Where macOS lists the apps that have Full Disk Access.
+const FULL_DISK_ACCESS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+
+/// How the window starts; the defaults are a plain launch. `scripts/capture.sh` sets the rest.
+#[derive(Clone, Debug)]
+pub struct Startup {
+    pub scan: bool,
+    /// The id of a rule whose category opens expanded once scanned.
+    pub expand: Option<String>,
+    /// Follow the system's light or dark appearance (off when one is pinned for a capture).
+    pub follow_system: bool,
+}
+
+impl Default for Startup {
+    fn default() -> Self {
+        Self {
+            scan: false,
+            expand: None,
+            follow_system: true,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Busy {
@@ -42,18 +66,21 @@ pub struct Swab {
     /// What the last clean-up did.
     note: Option<SharedString>,
     task: Option<Task<()>>,
-    _appearance: Subscription,
+    expand: Option<String>,
+    _appearance: Option<Subscription>,
 }
 
 impl Swab {
     pub fn new(
         home: Option<PathBuf>,
-        scan_at_start: bool,
+        startup: Startup,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            Theme::sync_system_appearance(Some(window), cx)
+        let appearance = startup.follow_system.then(|| {
+            cx.observe_window_appearance(window, |_, window, cx| {
+                Theme::sync_system_appearance(Some(window), cx)
+            })
         });
         let mut this = Self {
             home,
@@ -63,9 +90,10 @@ impl Swab {
             busy: None,
             note: None,
             task: None,
+            expand: startup.expand,
             _appearance: appearance,
         };
-        if scan_at_start {
+        if startup.scan {
             this.start_scan(cx);
         }
         this
@@ -73,7 +101,7 @@ impl Swab {
 
     #[cfg(test)]
     pub fn with_scan(scan: Scan, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::new(None, false, window, cx);
+        let mut this = Self::new(None, Startup::default(), window, cx);
         this.scan = Some(scan);
         this
     }
@@ -95,6 +123,11 @@ impl Swab {
         self.task = Some(cx.spawn(async move |this, cx| {
             let (scan, space) = work.await;
             this.update(cx, |this, cx| {
+                if let Some(id) = this.expand.take()
+                    && let Some(index) = scan.categories.iter().position(|c| c.rule.id == id)
+                {
+                    this.expanded.insert(index);
+                }
                 this.scan = Some(scan);
                 this.space = space.or(this.space);
                 this.busy = None;
@@ -156,6 +189,16 @@ impl Swab {
             .ok();
         }));
         cx.notify();
+    }
+
+    fn open_full_disk_access(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = std::process::Command::new("open")
+            .arg(FULL_DISK_ACCESS)
+            .spawn()
+        {
+            self.note = Some(format!("System Settings did not open: {error}.").into());
+            cx.notify();
+        }
     }
 
     fn toggle_category(&mut self, index: usize, selected: bool, cx: &mut Context<Self>) {
@@ -300,6 +343,13 @@ impl Swab {
                                     .whitespace_nowrap()
                                     .child(shown_path(&item.path, home.as_deref())),
                             )
+                            .when(item.manual, |row| {
+                                row.child(badge(
+                                    "Reinstalled by hand if removed",
+                                    theme.warning,
+                                    theme.foreground,
+                                ))
+                            })
                             .child(
                                 div().w(px(110.)).text_color(theme.muted_foreground).child(
                                     item.modified
@@ -339,20 +389,41 @@ impl Swab {
         let theme = cx.theme();
         let expanded = self.expanded.contains(&index);
         let safety = match category.rule.safety {
-            Safety::Safe => Tag::success().small().child("Safe"),
-            Safety::Review => Tag::warning().small().child("Review"),
+            Safety::Safe => badge("Safe", theme.success, theme.foreground),
+            Safety::Review => badge("Review", theme.warning, theme.foreground),
         };
         let skipped = (!category.skipped.is_empty()).then(|| {
-            h_flex()
+            let count = category.skipped.len();
+            v_flex()
                 .gap_1()
+                .items_start()
                 .text_xs()
-                .text_color(theme.warning)
-                .child(Icon::new(IconName::TriangleAlert).xsmall())
-                .child(format!(
-                    "{} could not be read and {} skipped. Full Disk Access in System Settings lets Swab include them.",
-                    plural(category.skipped.len(), "folder"),
-                    if category.skipped.len() == 1 { "was" } else { "were" }
-                ))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_start()
+                        .child(
+                            Icon::new(IconName::TriangleAlert)
+                                .xsmall()
+                                .flex_none()
+                                .text_color(theme.warning),
+                        )
+                        .child(div().flex_1().min_w_0().child(format!(
+                            "{} could not be read and {} skipped. Give Swab Full Disk Access, then quit and reopen it.",
+                            plural(count, "folder"),
+                            if count == 1 { "was" } else { "were" }
+                        ))),
+                )
+                .child(
+                    Button::new(("full-disk-access", index))
+                        .xsmall()
+                        .outline()
+                        .label("Open Privacy Settings")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.open_full_disk_access(cx);
+                        })),
+                )
         });
         h_flex()
             .id(("category", index))
@@ -381,13 +452,17 @@ impl Swab {
                 .mt(px(3.)),
             )
             .child(
-                Checkbox::new(("category-tick", index))
-                    .checked(category.ticked() == Some(true))
-                    .disabled(category.items.is_empty())
-                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_category(index, *checked, cx)
-                    })),
+                div()
+                    .debug_selector(move || format!("category-tick-{index}"))
+                    .child(
+                        Checkbox::new(("category-tick", index))
+                            .checked(category.ticked() == Some(true))
+                            .disabled(category.items.is_empty())
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_category(index, *checked, cx)
+                            })),
+                    ),
             )
             .child(
                 v_flex()
@@ -416,12 +491,16 @@ impl Swab {
                     .flex_none()
                     .items_end()
                     .child(div().font_medium().child(format::bytes(category.size())))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(plural(category.items.len(), "item")),
-                    ),
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(
+                        match category.ticked() {
+                            None => format!(
+                                "{} of {} ticked",
+                                category.items.iter().filter(|item| item.selected).count(),
+                                category.items.len()
+                            ),
+                            _ => plural(category.items.len(), "item"),
+                        },
+                    )),
             )
     }
 
@@ -467,6 +546,20 @@ impl Render for Swab {
             .child(self.body(cx))
             .child(self.footer(window, cx))
     }
+}
+
+/// A small label tinted with `color`, its text in `text` so it reads in both themes.
+fn badge(label: &'static str, color: Hsla, text: Hsla) -> impl IntoElement {
+    div()
+        .flex_none()
+        .px_1p5()
+        .rounded_sm()
+        .text_xs()
+        .bg(color.opacity(0.18))
+        .border_1()
+        .border_color(color.opacity(0.6))
+        .text_color(text)
+        .child(label)
 }
 
 /// `~/Library/Caches/…` rather than the full path.
@@ -532,6 +625,7 @@ mod tests {
                 mode: Mode::Children,
                 roots: vec![PathBuf::from("/nowhere")],
                 exclude: &[],
+                manual: &[],
                 filter: None,
             },
             items: sizes
@@ -542,6 +636,7 @@ mod tests {
                     size,
                     modified: None,
                     selected: safety == Safety::Safe,
+                    manual: false,
                 })
                 .collect(),
             skipped: vec![],
@@ -595,7 +690,17 @@ mod tests {
             std::fs::write(&file, vec![1u8; 50_000]).unwrap();
         }
         let home_path = home.path().to_path_buf();
-        let window = cx.add_window(move |window, cx| Swab::new(Some(home_path), true, window, cx));
+        let window = cx.add_window(move |window, cx| {
+            Swab::new(
+                Some(home_path),
+                Startup {
+                    scan: true,
+                    ..Startup::default()
+                },
+                window,
+                cx,
+            )
+        });
         let view = window.root(cx).unwrap();
         let cx = &mut VisualTestContext::from_window(*window, cx);
         cx.run_until_parked();
@@ -625,6 +730,38 @@ mod tests {
                 "the rescan found nothing left"
             );
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_click_on_a_category_tick_does_not_expand_it(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let scan = Scan {
+            categories: vec![category(Safety::Review, Action::Trash, &[1_000, 2_000])],
+        };
+        let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
+        let view = window.root(cx).unwrap();
+        let cx = &mut VisualTestContext::from_window(*window, cx);
+        cx.run_until_parked();
+        let tick = cx
+            .debug_bounds("category-tick-0")
+            .expect("the tick is drawn");
+        cx.simulate_click(tick.center(), gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(
+                view.scan.as_ref().unwrap().categories[0].ticked(),
+                Some(true),
+                "the click ticked it"
+            );
+            assert!(view.expanded.is_empty(), "the click did not expand the row");
+        });
+        // A click on the row itself, beside the tick, expands it.
+        cx.simulate_click(
+            tick.center() + gpui_kit::point(gpui_kit::px(200.), gpui_kit::px(0.)),
+            gpui_kit::Modifiers::none(),
+        );
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| assert!(view.expanded.contains(&0)));
     }
 
     #[test]
