@@ -1,7 +1,7 @@
 # Swab v1 — design
 
-Scope set on 2026-11-28 by the supervising Claude session, under the owner's delegation ("je te laisse le
-faire bosser en autonomie jusqu'à avoir une v1 acceptable"). The choices are recorded in
+Scope set on 2026-11-28 by the supervising Claude session, which the owner left to work on its own until
+an acceptable v1. The choices are recorded in
 `docs/DECISIONS.md`.
 
 ## Intent

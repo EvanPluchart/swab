@@ -4,8 +4,8 @@ Choices made while building Swab, and why. Newest last.
 
 ## D-001 — Scope of v1, chosen by the supervising session
 
-On 2026-11-28 the owner delegated v1 ("je te laisse le faire bosser en autonomie jusqu'à avoir une v1
-acceptable") to the Claude session that created the project. These scope choices are that session's, not
+On 2026-11-28 the owner left the Claude session that created the project to work on its own until an
+acceptable v1. These scope choices are that session's, not
 the owner's:
 
 1. macOS only (Apple Silicon); the catalogue is per platform so Linux and Windows add a function.
@@ -92,8 +92,8 @@ with a stand-in.
 
 ## D-008 — v2 scope, chosen by the supervising session
 
-The owner asked on 2026-11-28 for a better design, an optimised app and "interactions intelligentes et
-facilitantes" for anyone. The supervising session read it as: the answer first (a sentence and one
+The owner asked on 2026-11-28 for a better design, an optimised app, and smart interactions that make
+Swab easy for anyone. The supervising session read it as: the answer first (a sentence and one
 button), everyday words, apps by name and icon, an automatic scan with live progress, open apps' caches
 locked, one Full Disk Access banner, a visible clean-up with Stop and a result screen, Swab's colours,
 the keyboard; then measured speed-ups, exact sizes and a measured bundle. After the owner sent two
@@ -224,3 +224,34 @@ of that app's drawing, words or colours is copied.
 
 Launch at login, quitting an app from the list, uninstalling apps, an automatic mode and an AI agent are
 possible next steps; none is built.
+
+## D-018 — Packaging and releases
+
+- **Calendar versions**, as Kerno: `YYYY.M.N`, the first `2026.11.1`, in `[workspace.package]`. The
+  supervising session's choice, after the owner's decision for Kerno.
+- **The disk image** (`dist/Swab-<version>.dmg`, from `scripts/bundle-macos.sh`): Swab.app, a link to
+  Applications, Swab's background (`packaging/macos/dmg-background.svg`, rendered at 1x and 2x into a
+  Retina TIFF) with an arrow between the two icons, Swab's icon on the volume. Signed ad hoc and not
+  notarised, as Kerno: there is no Developer ID certificate.
+- **The Finder layout without Finder**: Kerno's `.DS_Store` was made by Finder driven by AppleScript on
+  a runner. Swab's is written by `packaging/macos/make-dmg-layout.py` (Python's standard library only):
+  a one-leaf "Bud1" store holding the window (bounds, no toolbar, sidebar or path bar), the icon view
+  (128-point icons, the background found through a version-2 alias to the volume named "Swab") and the
+  icons' places. The build copies it in; nothing drives Finder, on this Mac or on GitHub's runner.
+  Opened in Finder, the image shows the background, the icons in place and the volume icon
+  (`docs/screenshots/dmg-window.png`); this Finder still shows its toolbar and path bar.
+- **Workflows**: `ci.yml` runs fmt, clippy (`-D warnings`) and the tests, without and with the `capture`
+  feature, on the Apple Silicon runner, for pushes and pull requests to `main`. `release.yml`, on a tag
+  `v<version>` equal to `Cargo.toml`'s (else it fails), builds the image with the bundle script, names
+  it `Swab-<version>-macos-arm64.dmg`, writes `SHA256SUMS` and opens a draft release with both; run by
+  hand, it leaves the image and its checksum as the run's artifact, with no release. Actions are pinned
+  by SHA with their version in a comment, permissions are read-only but for the draft, the dependency
+  cache is shared with CI's, and every job has a time limit. Neither has run yet: the repository is
+  private.
+
+## D-019 — Before the repository goes public
+
+The v1 screenshots, which showed real folder names of the owner's Mac, are removed; the owner's own
+words in these documents are rephrased in English; no absolute path with a user name, session id or
+terminal address is left in the tracked files. The git history keeps the earlier versions; it is not
+rewritten.

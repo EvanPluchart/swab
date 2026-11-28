@@ -1,7 +1,7 @@
 # Swab — project notes for Claude
 
 Swab cleans up a Mac's storage: a read-only scan of a fixed catalogue, ticks, one confirmation, the
-clean-up. Rust with GPUI (`gpui-kit =0.9.1`, same base as `~/projects/perso/kerno`). Code, comments,
+clean-up. Rust with GPUI (`gpui-kit =0.9.1`, same base as Kerno, github.com/EvanPluchart/kerno). Code, comments,
 commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 design in
 `docs/superpowers/specs/`.
 

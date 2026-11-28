@@ -1,7 +1,7 @@
 # Swab v2 — design
 
-Asked by the owner on 2026-11-28: « ameliore le design de lapp et opti la. fais en sorte quon ai des
-interractions intelligentes et facilitante a lutilisation de monsieur tout le monde ». The reading below
+Asked by the owner on 2026-11-28: a better design, an optimised app, and smart interactions that make it
+easy for anyone to use. The reading below
 (points A, B, C) is the supervising session's, under the owner's delegation; see `docs/DECISIONS.md` D-008.
 
 ## Who it is for

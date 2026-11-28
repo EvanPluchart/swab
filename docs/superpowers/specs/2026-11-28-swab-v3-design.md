@@ -1,6 +1,6 @@
 # Swab v3 — menu bar app with gauges
 
-Asked by the owner on 2026-11-28: « fais la barre de menus avec jauges comme levo ». It replaces D-001's
+Asked by the owner on 2026-11-28: a menu bar app with gauges, like Levo. It replaces D-001's
 "a window, no menu bar" (the supervising session's choice): see `docs/DECISIONS.md` D-015. The reading
 below is the supervising session's; nothing of Levo's drawing, text or colours is copied.
 
