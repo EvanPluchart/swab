@@ -11,7 +11,11 @@ use gpui_kit::{
 /// The kit's assets, plus Swab's icons under `swab/`.
 pub struct Assets;
 
-const ICONS: [(&str, &[u8]); 8] = [
+const ICONS: [(&str, &[u8]); 9] = [
+    (
+        "swab/laptop.svg",
+        include_bytes!("../assets/icons/laptop.svg"),
+    ),
     (
         "swab/trash.svg",
         include_bytes!("../assets/icons/trash.svg"),

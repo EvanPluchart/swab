@@ -13,7 +13,7 @@ nice -n 10 cargo build --profile release-lto -p swab
 binary=${CARGO_TARGET_DIR:-target}/release-lto/swab
 # Built without the `capture` feature: none of its hooks (another home, a clean-up without asking)
 # may be in what ships.
-if strings "$binary" | grep -E 'SWAB_(HOME|DEMO_CLEAN|DEMO_SLOW_MS|EXPAND|PREVIEW_CONFIRMATION|APPEARANCE|WINDOW_SIZE|TIMING)'; then
+if strings "$binary" | grep -E 'SWAB_[A-Z_]+'; then
   echo "the bundle's binary carries capture hooks: build it without --features capture" >&2
   exit 1
 fi
@@ -52,6 +52,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>$minos</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>LSUIElement</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT OR Apache-2.0</string>
 </dict>
 </plist>

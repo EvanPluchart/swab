@@ -30,26 +30,37 @@ pub fn running() -> HashSet<String> {
 
 /// The installed app with this bundle id: its name as Finder shows it, and its icon.
 #[cfg(target_os = "macos")]
+pub fn resolve(bundle_id: &str) -> Option<AppInfo> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+    if !bundle_id.contains('.') {
+        return None;
+    }
+    let url = NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
+    resolve_path(Path::new(&url.path()?.to_string()))
+}
+
+/// The app at this bundle path: its name as Finder shows it, and its icon.
+#[cfg(target_os = "macos")]
 #[expect(
     unsafe_code,
     reason = "NSBitmapImageRep's PNG export takes a properties dictionary it cannot type-check"
 )]
-pub fn resolve(bundle_id: &str) -> Option<AppInfo> {
+pub fn resolve_path(bundle: &Path) -> Option<AppInfo> {
     use objc2::AnyThread as _;
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSWorkspace};
     use objc2_foundation::{NSDictionary, NSFileManager, NSSize, NSString};
-    if !bundle_id.contains('.') {
+    let path = NSString::from_str(bundle.to_str()?);
+    if !bundle.exists() {
         return None;
     }
-    let workspace = NSWorkspace::sharedWorkspace();
-    let url = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
-    let path = url.path()?;
     let name = NSFileManager::defaultManager()
         .displayNameAtPath(&path)
         .to_string();
     let name = name.strip_suffix(".app").unwrap_or(&name).to_string();
-    // One representation near 64 pixels, so the TIFF stays small.
-    let full = workspace.iconForFile(&path);
+    // One representation near 64 pixels, so the image stays small.
+    let full = NSWorkspace::sharedWorkspace().iconForFile(&path);
     let reps = full.representations();
     let rep = reps
         .iter()
@@ -70,6 +81,27 @@ pub fn resolve(bundle_id: &str) -> Option<AppInfo> {
         })
         .map(|png| png.to_vec());
     Some(AppInfo { name, icon })
+}
+
+/// The Mac's name, as set in Sharing settings (read once, when the window is made).
+#[cfg(target_os = "macos")]
+pub fn mac_name() -> Option<String> {
+    let output = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (output.status.success() && !name.is_empty()).then_some(name)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn mac_name() -> Option<String> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn resolve_path(_: &Path) -> Option<AppInfo> {
+    None
 }
 
 #[cfg(not(target_os = "macos"))]

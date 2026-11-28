@@ -12,7 +12,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, Theme,
-    TitleBar, WindowExt as _, h_flex, v_flex,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -30,6 +30,7 @@ use swab_core::{Category, Item, Scan, format};
 
 use crate::apps;
 use crate::brand;
+use crate::gauges;
 
 /// Where macOS lists the apps that have Full Disk Access.
 const FULL_DISK_ACCESS: &str =
@@ -38,6 +39,10 @@ const FULL_DISK_ACCESS: &str =
 const CONTEXT: &str = "Swab";
 /// How often the window reads a running scan or clean-up.
 const POLL: Duration = Duration::from_millis(80);
+/// How often the gauges are read while the panel shows.
+const SAMPLE_EVERY: Duration = Duration::from_secs(2);
+/// A panel opened later than this after the last scan scans again.
+const RESCAN_AFTER: Duration = Duration::from_secs(5 * 60);
 
 gpui_kit::actions!(
     swab,
@@ -56,6 +61,10 @@ gpui_kit::actions!(
         Rescan,
         /// Open the confirmation; inside it, clean up.
         CleanUp,
+        /// Close the panel.
+        Dismiss,
+        /// Quit Swab.
+        Quit,
     ]
 );
 
@@ -71,8 +80,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("left", Collapse, Some(CONTEXT)),
         KeyBinding::new("cmd-r", Rescan, Some(CONTEXT)),
         KeyBinding::new("cmd-backspace", CleanUp, None),
+        KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
+        KeyBinding::new("cmd-q", Quit, None),
     ]);
     cx.on_action(|_: &CleanUp, cx| clean_up_key(cx));
+    cx.on_action(|_: &Quit, cx| cx.quit());
 }
 
 /// The window's view, for ⌘⌫ wherever the focus is (the confirmation is not inside the view).
@@ -127,6 +139,15 @@ pub struct Startup {
     pub demo_slow: Option<Duration>,
     /// The apps to treat as open, instead of asking macOS (tests).
     pub running: Option<HashSet<String>>,
+    /// Shown in the menu bar panel: losing focus or Escape closes it (except while asking or cleaning).
+    pub panel: bool,
+    /// Sample the gauges and the busy apps while shown.
+    pub gauges: bool,
+    /// Keep the panel open when it loses focus (captures and measurements).
+    pub pinned: bool,
+    /// Fixed gauges, Apple's apps and a plain Mac name, for captures that must not show this Mac.
+    #[cfg(feature = "capture")]
+    pub demo_gauges: bool,
 }
 
 impl Default for Startup {
@@ -141,6 +162,11 @@ impl Default for Startup {
             #[cfg(feature = "capture")]
             demo_slow: None,
             running: None,
+            panel: false,
+            gauges: false,
+            pinned: false,
+            #[cfg(feature = "capture")]
+            demo_gauges: false,
         }
     }
 }
@@ -288,6 +314,23 @@ pub struct Swab {
     confirm_when_scanned: bool,
     task: Option<Task<()>>,
     _appearance: Option<Subscription>,
+    _activation: Option<Subscription>,
+    /// The latest gauges, and what keeps sampling them while the panel shows.
+    reading: Option<gauges::Reading>,
+    sampler: Arc<Mutex<Option<gauges::Sampler>>>,
+    sampling: Option<Task<()>>,
+    busy_by: BusyBy,
+    /// Names and icons of apps by bundle, for the busy apps.
+    bundles: HashMap<PathBuf, Option<AppLook>>,
+    /// The Mac's name, as Sharing settings give it.
+    mac_name: Option<String>,
+}
+
+/// What the busy apps are sorted by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BusyBy {
+    Memory,
+    Cpu,
 }
 
 impl Focusable for Swab {
@@ -303,19 +346,7 @@ impl Swab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let appearance = startup.follow_system.then(|| {
-            cx.observe_window_appearance(window, |_, window, cx| {
-                Theme::sync_system_appearance(Some(window), cx);
-                brand::apply(cx);
-            })
-        });
-        let view = cx.entity().downgrade();
-        cx.set_global(Main {
-            view,
-            window: window.window_handle(),
-        });
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         let mut this = Self {
             home,
             space: disk::startup_disk().ok(),
@@ -341,12 +372,142 @@ impl Swab {
             confirm_when_scanned: startup.preview_confirmation,
             startup,
             task: None,
-            _appearance: appearance,
+            _appearance: None,
+            _activation: None,
+            reading: None,
+            sampler: Arc::new(Mutex::new(None)),
+            sampling: None,
+            busy_by: BusyBy::Memory,
+            bundles: HashMap::new(),
+            mac_name: apps::mac_name(),
         };
         if this.startup.scan {
             this.start_scan(cx);
         }
+        this.attach(window, cx);
         this
+    }
+
+    /// Shows this view in `window` (the panel, each time it opens): keys, theme, closing on losing
+    /// focus, gauges, and a new scan when the last one is old.
+    pub fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        cx.set_global(Main {
+            view,
+            window: window.window_handle(),
+        });
+        window.focus(&self.focus, cx);
+        self._appearance = self.startup.follow_system.then(|| {
+            cx.observe_window_appearance(window, |_, window, cx| {
+                Theme::sync_system_appearance(Some(window), cx);
+                brand::apply(cx);
+            })
+        });
+        self._activation = (self.startup.panel && !self.startup.pinned).then(|| {
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.dismiss_panel(cx);
+                }
+            })
+        });
+        if self.startup.gauges {
+            self.start_sampling(cx);
+        }
+        let stale = self.scanned_at.is_some_and(|at| {
+            SystemTime::now()
+                .duration_since(at)
+                .is_ok_and(|age| age > RESCAN_AFTER)
+        });
+        if stale && matches!(self.phase, Phase::Ready | Phase::Done(_)) {
+            self.start_scan(cx);
+        }
+    }
+
+    /// The panel closed: nothing is sampled until it opens again.
+    pub fn detach(&mut self) {
+        self.sampling = None;
+        self._activation = None;
+        self._appearance = None;
+    }
+
+    /// Closes the panel, unless a confirmation is open or a clean-up runs.
+    fn dismiss_panel(&mut self, cx: &mut Context<Self>) {
+        if !self.startup.panel || self.confirming || matches!(self.phase, Phase::Cleaning(_)) {
+            return;
+        }
+        cx.defer(crate::panel::close);
+    }
+
+    fn dismiss(&mut self, _: &Dismiss, _: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_panel(cx);
+    }
+
+    // ---- Gauges ----
+
+    fn start_sampling(&mut self, cx: &mut Context<Self>) {
+        #[cfg(feature = "capture")]
+        if self.startup.demo_gauges {
+            self.mac_name = Some("MacBook Pro".into());
+            self.reading = Some(gauges::demo());
+            self.resolve_bundles(cx);
+            return;
+        }
+        let sampler = self.sampler.clone();
+        self.sampling = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let shared = sampler.clone();
+                let reading = cx
+                    .background_spawn(async move {
+                        let mut sampler = lock(&shared);
+                        sampler.get_or_insert_with(gauges::Sampler::new).sample()
+                    })
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    this.reading = Some(reading);
+                    this.resolve_bundles(cx);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(SAMPLE_EVERY).await;
+            }
+        }));
+    }
+
+    /// Asks macOS for the names and icons of the busy apps not met yet.
+    fn resolve_bundles(&mut self, cx: &mut Context<Self>) {
+        let Some(reading) = &self.reading else { return };
+        let missing: Vec<PathBuf> = reading
+            .by_memory
+            .iter()
+            .chain(&reading.by_cpu)
+            .map(|app| app.bundle.clone())
+            .filter(|bundle| !self.bundles.contains_key(bundle))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        for bundle in &missing {
+            self.bundles.insert(bundle.clone(), None);
+        }
+        let work = cx.background_spawn(async move {
+            missing
+                .into_iter()
+                .map(|bundle| (apps::resolve_path(&bundle), bundle))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = work.await;
+            this.update(cx, |this, cx| {
+                for (info, bundle) in found {
+                    this.bundles.insert(bundle, info.map(look));
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     #[cfg(test)]
@@ -499,13 +660,7 @@ impl Swab {
             let found = work.await;
             this.update(cx, |this, cx| {
                 for (info, id) in found {
-                    let look = info.map(|info| AppLook {
-                        name: info.name,
-                        icon: info
-                            .icon
-                            .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))),
-                    });
-                    this.apps.insert(id, look);
+                    this.apps.insert(id, info.map(look));
                 }
                 cx.notify();
             })
@@ -1052,7 +1207,14 @@ impl Swab {
             }
             if let Some(space) = self.space {
                 say(&mut words, "You'll then have", false);
-                say(&mut words, &format::bytes(space.free + ready), true);
+                // A decimal when whole units would hide the difference ("42 GB" twice).
+                let after = space.free + ready;
+                let shown = if format::bytes(after) == format::bytes(space.free) {
+                    format::bytes_precise(after)
+                } else {
+                    format::bytes(after)
+                };
+                say(&mut words, &shown, true);
                 say(&mut words, "free.", false);
             }
         }
@@ -1567,8 +1729,166 @@ impl Swab {
                             .disabled(!matches!(self.phase, Phase::Ready | Phase::Done(_)))
                             .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
                     )
-                    .child(keycap("⌘R", colors)),
+                    .child(keycap("⌘R", colors))
+                    .when(self.startup.panel, |row| {
+                        row.child(
+                            Button::new("quit")
+                                .xsmall()
+                                .ghost()
+                                .label("Quit")
+                                .on_click(|_, _, cx| cx.quit()),
+                        )
+                        .child(keycap("⌘Q", colors))
+                    }),
             )
+    }
+
+    /// The Mac's name and its three gauges.
+    fn gauges(&self, colors: Colors) -> impl IntoElement + use<> {
+        let reading = self.reading.clone();
+        let value = |pick: fn(&gauges::Reading) -> Option<f32>| reading.as_ref().and_then(pick);
+        v_flex()
+            .px_4()
+            .pt_3()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_sm()
+                    .font_medium()
+                    .child(
+                        Icon::empty()
+                            .path("swab/laptop.svg")
+                            .small()
+                            .text_color(colors.muted),
+                    )
+                    .child(self.mac_name.clone().unwrap_or_else(|| "This Mac".into())),
+            )
+            .child(
+                h_flex()
+                    .id("gauges")
+                    .debug_selector(|| "gauges".into())
+                    .justify_around()
+                    .items_start()
+                    .child(gauge(
+                        "Memory",
+                        value(|r| Some(r.memory)),
+                        self.reading.is_some(),
+                        self.reading.as_ref().map(|r| {
+                            format!(
+                                "{} of {}",
+                                format::bytes_precise(r.memory_used),
+                                format::bytes_precise(r.memory_total)
+                            )
+                        }),
+                        colors,
+                    ))
+                    .child(gauge(
+                        "CPU",
+                        value(|r| Some(r.cpu)),
+                        self.reading.is_some(),
+                        None,
+                        colors,
+                    ))
+                    .child(gauge(
+                        "GPU",
+                        value(|r| r.gpu),
+                        self.reading.is_some(),
+                        None,
+                        colors,
+                    )),
+            )
+            .child(div().border_t_1().border_color(colors.border))
+    }
+
+    /// The five apps using the most memory or processor, read only.
+    fn busy_apps(
+        &self,
+        colors: Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let reading = self.reading.as_ref()?;
+        let by = self.busy_by;
+        let apps = match by {
+            BusyBy::Memory => &reading.by_memory,
+            BusyBy::Cpu => &reading.by_cpu,
+        };
+        let rows: Vec<AnyElement> = apps
+            .iter()
+            .map(|app| {
+                let look = self.bundles.get(&app.bundle).cloned().flatten();
+                let name = look
+                    .as_ref()
+                    .map(|look| look.name.clone())
+                    .unwrap_or_else(|| {
+                        apps::readable_name(&app.bundle)
+                            .trim_end_matches(".app")
+                            .to_string()
+                    });
+                let icon = match look.and_then(|look| look.icon) {
+                    Some(icon) => img(icon).size(px(18.)).flex_none().into_any_element(),
+                    None => tile("swab/app-window.svg", colors.muted, 18.).into_any_element(),
+                };
+                let figure = match by {
+                    BusyBy::Memory => format::bytes(app.memory),
+                    BusyBy::Cpu => format!("{:.0}%", app.cpu),
+                };
+                h_flex()
+                    .gap_2()
+                    .py_0p5()
+                    .text_sm()
+                    .child(icon)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(name),
+                    )
+                    .child(div().flex_none().text_color(colors.muted).child(figure))
+                    .into_any_element()
+            })
+            .collect();
+        let switch = |label: &'static str, which: BusyBy| {
+            Button::new(label)
+                .xsmall()
+                .when(by == which, |b| b.outline())
+                .when(by != which, |b| b.ghost())
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.busy_by = which;
+                    cx.notify();
+                }))
+        };
+        Some(
+            v_flex()
+                .id("busy-apps")
+                .debug_selector(|| "busy-apps".into())
+                .px_4()
+                .py_2()
+                .gap_1()
+                .border_t_1()
+                .border_color(colors.border)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(colors.muted)
+                                .child("Busiest apps"),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .child(switch("Memory", BusyBy::Memory))
+                                .child(switch("CPU", BusyBy::Cpu)),
+                        ),
+                )
+                .children(rows),
+        )
     }
 }
 
@@ -1590,6 +1910,8 @@ impl Render for Swab {
         let banner = self.access_banner(colors, cx);
         let body = self.body(colors, cx);
         let footer = self.footer(colors, cx);
+        let gauges = self.startup.gauges.then(|| self.gauges(colors));
+        let busy = self.busy_apps(colors, cx);
         v_flex()
             .id("swab")
             .track_focus(&self.focus)
@@ -1600,10 +1922,18 @@ impl Render for Swab {
             .on_action(cx.listener(Self::expand))
             .on_action(cx.listener(Self::collapse))
             .on_action(cx.listener(Self::rescan))
+            .on_action(cx.listener(Self::dismiss))
             .size_full()
             .bg(colors.surface)
             .text_color(colors.fg)
-            .child(TitleBar::new().child(div().text_sm().font_medium().child("Swab")))
+            .when(self.startup.panel, |panel| {
+                panel
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(colors.border)
+                    .overflow_hidden()
+            })
+            .children(gauges)
             .child(header)
             .children(banner)
             .when_some(self.note.clone(), |this, note| {
@@ -1618,6 +1948,7 @@ impl Render for Swab {
             })
             .child(div().mx_4().border_t_1().border_color(colors.border))
             .child(body)
+            .children(busy)
             .child(footer)
     }
 }
@@ -1934,6 +2265,116 @@ fn plain_why(kind: std::io::ErrorKind) -> String {
         }
         _ => "it is in use or locked. Quit the app using it, then scan again.".into(),
     }
+}
+
+/// An app's name and icon as the list shows them.
+fn look(info: apps::AppInfo) -> AppLook {
+    AppLook {
+        name: info.name,
+        icon: info
+            .icon
+            .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))),
+    }
+}
+
+/// The colour of a load: the icon's teal, then its blue, then amber and red as it fills.
+fn load_colour(percent: f32) -> Hsla {
+    let hex = match percent {
+        p if p < 50. => 0x14B8A6,
+        p if p < 75. => 0x3B82F6,
+        p if p < 90. => 0xE0A030,
+        _ => 0xE5484D,
+    };
+    gpui_kit::rgb(hex).into()
+}
+
+/// A gauge: an open ring (three quarters of a circle) filled as far as `value`, the percent inside.
+/// `None` once sampled means the source does not report it.
+fn gauge(
+    label: &'static str,
+    value: Option<f32>,
+    sampled: bool,
+    detail: Option<String>,
+    colors: Colors,
+) -> impl IntoElement {
+    let fill = value.map(|v| v.clamp(0., 100.));
+    let track = colors.muted.opacity(0.22);
+    let colour = fill.map(load_colour).unwrap_or(colors.muted);
+    let ring = gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let centre = bounds.center();
+            let radius = bounds.size.width.min(bounds.size.height) / 2. - px(4.);
+            let at = |degrees: f32| {
+                let rad = degrees.to_radians();
+                gpui_kit::point(centre.x + radius * rad.cos(), centre.y + radius * rad.sin())
+            };
+            let arc = |from: f32, sweep: f32, colour: Hsla, window: &mut Window| {
+                if sweep <= 0.5 {
+                    return;
+                }
+                let mut path = gpui_kit::PathBuilder::stroke(px(6.));
+                path.move_to(at(from));
+                // Two halves, so a ring over half a turn keeps its shape.
+                let middle = from + sweep / 2.;
+                path.arc_to(
+                    gpui_kit::point(radius, radius),
+                    px(0.),
+                    false,
+                    true,
+                    at(middle),
+                );
+                path.arc_to(
+                    gpui_kit::point(radius, radius),
+                    px(0.),
+                    false,
+                    true,
+                    at(from + sweep),
+                );
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, colour);
+                }
+            };
+            arc(135., 270., track, window);
+            if let Some(fill) = fill {
+                arc(135., 270. * fill / 100., colour, window);
+            }
+        },
+    )
+    .size_full();
+    let text = match (fill, sampled) {
+        (Some(fill), _) => format!("{fill:.0}%"),
+        (None, true) => "—".into(),
+        (None, false) => String::new(),
+    };
+    v_flex()
+        .items_center()
+        .gap_0p5()
+        .child(
+            div().relative().size(px(64.)).child(ring).child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_sm()
+                    .font_semibold()
+                    .child(text),
+            ),
+        )
+        .child(div().text_xs().text_color(colors.muted).child(label))
+        .when(sampled && fill.is_none(), |gauge| {
+            gauge.child(
+                div()
+                    .text_xs()
+                    .text_color(colors.muted)
+                    .child("not reported"),
+            )
+        })
+        .when_some(detail, |gauge, detail| {
+            gauge.child(div().text_xs().text_color(colors.muted).child(detail))
+        })
 }
 
 /// A category's coloured tile with its icon.

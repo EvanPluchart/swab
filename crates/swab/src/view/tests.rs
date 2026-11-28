@@ -608,3 +608,29 @@ fn an_expanded_category_of_thousands_of_items_draws_only_what_shows(cx: &mut Tes
     cx.run_until_parked();
     view.read_with(cx, |view, _| assert_eq!(view.cursor, 5_000));
 }
+
+#[gpui_kit::test]
+fn the_gauges_sample_while_shown_and_stop_once_closed(cx: &mut TestAppContext) {
+    init(cx);
+    let (home, _) = home_with_two_files();
+    let startup = Startup {
+        running: nothing_open(),
+        gauges: true,
+        ..Startup::default()
+    };
+    let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    settle(cx);
+    view.read_with(cx, |view, _| {
+        let reading = view.reading.as_ref().expect("sampled while shown");
+        assert!(reading.memory > 0.);
+        assert!(view.sampling.is_some());
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("gauges").is_some());
+    assert!(cx.debug_bounds("busy-apps").is_some());
+    // Closed: the sampling stops, and nothing samples until it is shown again.
+    view.update(cx, |view, _| view.detach());
+    view.read_with(cx, |view, _| assert!(view.sampling.is_none()));
+}

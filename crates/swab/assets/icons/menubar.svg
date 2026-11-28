@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
+  <!-- Swab's menu bar glyph: the icon's wipe and sparkle, one colour (a template image). -->
+  <path d="M2.6 12.6 C 5.2 10.2 8.4 9.2 15.2 7.4" stroke="#000" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+  <path d="M3.8 15.4 C 6.6 13.6 9.6 13 14.6 12" stroke="#000" stroke-width="1.3" stroke-linecap="round" fill="none" opacity="0.55"/>
+  <path d="M5.4 2 L6.1 4.1 L8.2 4.8 L6.1 5.5 L5.4 7.6 L4.7 5.5 L2.6 4.8 L4.7 4.1 Z" fill="#000"/>
+</svg>

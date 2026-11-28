@@ -19,12 +19,18 @@ capture = []
 [dependencies]
 swab-core.workspace = true
 gpui-kit.workspace = true
+# Memory, processor and per-process figures for the gauges, without unsafe code of Swab's own;
+# already in the lock through GPUI (docs/DECISIONS.md D-016).
+sysinfo = { version = "=0.31.4", default-features = false, features = ["system"] }
+# The menu bar item's clicks reach the window side; already in the lock through GPUI.
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
 
 # App names and icons, and the apps open now; already in the lock through GPUI.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSString", "NSURL", "NSData", "NSArray", "NSGeometry", "NSDictionary"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSString", "NSURL", "NSData", "NSArray", "NSGeometry", "NSDictionary", "NSObject"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSCell", "NSScreen", "NSWindow", "NSGraphics"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

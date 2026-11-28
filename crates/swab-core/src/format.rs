@@ -21,6 +21,20 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
+/// [`bytes`] with one decimal from a gigabyte up (`42.6 GB`): when whole units would show two
+/// different sizes as one.
+pub fn bytes_precise(n: u64) -> String {
+    if n < 1_000_000_000 {
+        return bytes(n);
+    }
+    let gb = n as f64 / 1e9;
+    if gb < 1000. {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{:.1} TB", gb / 1000.)
+    }
+}
+
 /// How long ago `then` was, in words: `just now`, `5 min ago`, `3 hours ago`, `yesterday`,
 /// `12 days ago`, `5 months ago`.
 pub fn age(then: SystemTime, now: SystemTime) -> String {
@@ -51,6 +65,12 @@ mod tests {
         assert_eq!(bytes(1_234_567), "1.2 MB");
         assert_eq!(bytes(45_600_000_000), "46 GB");
         assert_eq!(bytes(999_999_999), "1.0 GB");
+        // Where whole units would read the same, one decimal tells them apart.
+        assert_eq!(bytes(42_100_000_000), bytes(42_400_000_000));
+        assert_eq!(bytes_precise(42_100_000_000), "42.1 GB");
+        assert_eq!(bytes_precise(42_400_000_000), "42.4 GB");
+        assert_eq!(bytes_precise(3_200_000_000_000), "3.2 TB");
+        assert_eq!(bytes_precise(552_000_000), "552 MB");
     }
 
     #[test]
