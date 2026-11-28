@@ -14,7 +14,9 @@ swab-core = { path = "crates/swab-core" }
 gpui-kit = "=0.9.1"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `deny`, not `forbid`: one function may expect it, the private size of a file on macOS
+# (crates/swab-core/src/scan.rs, docs/DECISIONS.md D-009).
+unsafe_code = "deny"
 
 [profile.dev]
 # Line tables keep backtraces useful while keeping target/ small.

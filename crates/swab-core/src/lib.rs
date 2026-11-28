@@ -8,5 +8,5 @@ pub mod format;
 pub mod scan;
 
 pub use catalog::{Action, Filter, Mode, Rule, Safety};
-pub use clean::{Outcome, clean};
-pub use scan::{Category, Item, Scan, scan};
+pub use clean::{Failure, Outcome, Progress, clean};
+pub use scan::{Category, Event, Item, Scan, scan, scan_with};

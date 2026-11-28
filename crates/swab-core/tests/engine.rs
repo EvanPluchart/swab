@@ -6,8 +6,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use swab_core::catalog::{self, Action, Mode, Rule, Safety};
-use swab_core::clean::{check_inside, clean_with};
+
+use swab_core::clean::{Outcome, check_inside, clean_with};
 use swab_core::scan;
 
 fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec<PathBuf>) -> Rule {
@@ -15,14 +17,23 @@ fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec
         id,
         name: id,
         description: "",
+        details: "",
         safety,
         action,
         mode,
         roots,
+        labels: &[],
+        per_app: false,
+        clones: false,
         exclude: &[],
         manual: &[],
         filter: None,
     }
+}
+
+/// A clean-up that is never stopped and reports nothing.
+fn run(scan: &swab_core::Scan, trash: &dyn Fn(&Path) -> io::Result<()>) -> Outcome {
+    clean_with(scan, trash, &AtomicBool::new(false), &mut |_| {})
 }
 
 fn write(path: &Path, bytes: usize) {
@@ -119,7 +130,7 @@ fn only_ticked_items_are_removed() {
         item.selected = item.path != root.join("keep");
     }
     let expected: u64 = found.selected().map(|(_, item)| item.size).sum();
-    let outcome = clean_with(&found, &no_trash);
+    let outcome = run(&found, &no_trash);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert_eq!(outcome.removed, 2);
     assert_eq!(outcome.freed, expected);
@@ -143,7 +154,7 @@ fn whole_folders_are_emptied_and_kept() {
         vec![root.clone()],
     )]);
     assert_eq!(found.categories[0].items[0].path, root);
-    let outcome = clean_with(&found, &no_trash);
+    let outcome = run(&found, &no_trash);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert!(root.exists());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
@@ -164,7 +175,7 @@ fn trash_rules_hand_items_to_the_trash_and_delete_nothing() {
     let mut found = found;
     found.categories[0].set_all(true);
     let trashed = RefCell::new(Vec::new());
-    let outcome = clean_with(&found, &|path: &Path| {
+    let outcome = run(&found, &|path: &Path| {
         trashed.borrow_mut().push(path.to_path_buf());
         Ok(())
     });
@@ -205,7 +216,7 @@ fn paths_outside_the_roots_are_refused() {
         roots,
     )]);
     found.categories[0].items[0].path = outside.join("b");
-    let outcome = clean_with(&found, &no_trash);
+    let outcome = run(&found, &no_trash);
     assert_eq!(outcome.removed, 0);
     assert_eq!(outcome.failures.len(), 1);
     assert!(outside.join("b").exists());
@@ -252,14 +263,14 @@ fn symbolic_links_are_never_followed() {
     );
 
     // Cleaning removes the inner link, never what it points to.
-    let outcome = clean_with(&found, &no_trash);
+    let outcome = run(&found, &no_trash);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert!(outside.join("big").exists());
     assert!(root.join("top-link").exists());
 
     // A link put in an item's place, or a linked root, is refused.
     found.categories[0].items[0].path = root.join("top-link");
-    assert_eq!(clean_with(&found, &no_trash).removed, 0);
+    assert_eq!(run(&found, &no_trash).removed, 0);
     assert!(check_inside(&linked_root.join("big"), std::slice::from_ref(&linked_root)).is_err());
     assert!(outside.join("big").exists());
 }
@@ -427,4 +438,199 @@ fn caches_that_do_not_come_back_start_unticked() {
         .unwrap()
         .manual;
     assert_eq!(manual.len(), 6);
+}
+
+#[cfg(unix)]
+#[test]
+fn hard_links_count_once_and_only_when_all_links_are_inside() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("cache");
+    write(&root.join("both/a"), 50_000);
+    fs::hard_link(root.join("both/a"), root.join("both/a-again")).unwrap();
+    write(&root.join("shared/b"), 50_000);
+    let outside = home.path().join("project");
+    fs::create_dir_all(&outside).unwrap();
+    fs::hard_link(root.join("shared/b"), outside.join("b")).unwrap();
+    write(&root.join("shared/own"), 8_000);
+
+    let found = scan::scan(vec![rule(
+        "c",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Children,
+        vec![root.clone()],
+    )]);
+    let size = |name: &str| {
+        found.categories[0]
+            .items
+            .iter()
+            .find(|item| item.path == root.join(name))
+            .map(|item| item.size)
+    };
+    let both = size("both").unwrap();
+    assert!(
+        (50_000..60_000).contains(&both),
+        "two links inside count once: {both}"
+    );
+    let shared = size("shared").unwrap();
+    assert!(
+        shared < 20_000,
+        "a file also linked outside frees nothing: {shared}"
+    );
+}
+
+#[test]
+fn open_apps_caches_are_unticked_and_locked() {
+    let home = tempfile::tempdir().unwrap();
+    let caches = home.path().join("Library/Caches");
+    write(&caches.join("com.example.open/blob"), 4000);
+    write(&caches.join("com.example.closed/blob"), 4000);
+    let rules: Vec<Rule> = catalog::macos(home.path())
+        .into_iter()
+        .filter(|r| r.id == "app-caches")
+        .collect();
+    let mut found = scan::scan(rules);
+    found.mark_in_use(&["com.example.open".to_string()].into_iter().collect());
+    let category = &mut found.categories[0];
+    let open = |c: &swab_core::Category| {
+        c.items
+            .iter()
+            .find(|i| i.path.ends_with("com.example.open"))
+            .unwrap()
+            .clone()
+    };
+    assert!(open(category).in_use && !open(category).selected);
+    category.set_all(true);
+    assert!(
+        !open(category).selected,
+        "ticking the category leaves an open app alone"
+    );
+    assert_eq!(
+        category.ticked(),
+        Some(true),
+        "the open app does not count as unticked"
+    );
+    // Even ticked by hand, an item in use is not cleaned.
+    category
+        .items
+        .iter_mut()
+        .for_each(|item| item.selected = true);
+    let outcome = run(&found, &no_trash);
+    assert_eq!(outcome.removed, 1);
+    assert!(caches.join("com.example.open/blob").exists());
+    assert!(!caches.join("com.example.closed").exists());
+}
+
+#[test]
+fn a_stopped_clean_up_leaves_what_it_did_not_reach() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("cache");
+    for i in 0..5 {
+        write(&root.join(format!("item{i}/a")), 4000 + i * 4096);
+    }
+    let found = scan::scan(vec![rule(
+        "c",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Children,
+        vec![root.clone()],
+    )]);
+    let stop = AtomicBool::new(false);
+    let mut seen = Vec::new();
+    let outcome = clean_with(&found, &no_trash, &stop, &mut |progress| {
+        seen.push((progress.done, progress.total));
+        if progress.done == 2 {
+            stop.store(true, Ordering::Relaxed);
+        }
+    });
+    assert!(outcome.stopped);
+    assert_eq!(seen, [(0, 5), (1, 5), (2, 5)]);
+    // Stop came while the third item was announced, before it was removed: it stays, with the next two.
+    assert_eq!(outcome.removed, 2);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+}
+
+#[test]
+fn the_parallel_scan_finds_what_one_thread_finds_and_reports_categories_in_order() {
+    let home = tempfile::tempdir().unwrap();
+    for (dir, n) in [("a", 7), ("b", 3)] {
+        for i in 0..n {
+            write(
+                &home.path().join(dir).join(format!("{i}/f")),
+                1000 * (i + 1),
+            );
+        }
+    }
+    let rules = || {
+        vec![
+            rule(
+                "a",
+                Safety::Safe,
+                Action::Delete,
+                Mode::Children,
+                vec![home.path().join("a")],
+            ),
+            rule(
+                "b",
+                Safety::Safe,
+                Action::Delete,
+                Mode::Children,
+                vec![home.path().join("b")],
+            ),
+        ]
+    };
+    let sizes = |scan: &swab_core::Scan| {
+        scan.categories
+            .iter()
+            .map(|c| {
+                c.items
+                    .iter()
+                    .map(|i| (i.path.clone(), i.size))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let one = scan::scan_with(rules(), 1, &|_| {});
+    let order = std::sync::Mutex::new(Vec::new());
+    let looked = std::sync::atomic::AtomicUsize::new(0);
+    let three = scan::scan_with(rules(), 3, &|event| match event {
+        scan::Event::Category(category) => order.lock().unwrap().push(category.rule.id),
+        scan::Event::Looking(_) => {
+            looked.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    assert_eq!(sizes(&one), sizes(&three));
+    assert_eq!(*order.lock().unwrap(), ["a", "b"]);
+    // Each folder read is reported: the ten items and their content.
+    assert!(looked.load(Ordering::Relaxed) >= 10);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_cloned_file_counts_only_what_it_holds_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("store");
+    write(&store.join("pkg/big"), 200_000);
+    write(&store.join("pkg/own"), 40_000);
+    // `fs::copy` clones on APFS: the project and the store then share the blocks of `big`.
+    fs::create_dir_all(home.path().join("project")).unwrap();
+    fs::copy(store.join("pkg/big"), home.path().join("project/big")).unwrap();
+    if swab_core::scan::private_bytes(&store.join("pkg/big")) != Some(0) {
+        eprintln!("this volume did not clone the copy: nothing to check");
+        return;
+    }
+    let mut cloning = rule(
+        "p",
+        Safety::Safe,
+        Action::Delete,
+        Mode::Whole,
+        vec![store.clone()],
+    );
+    cloning.clones = true;
+    let found = scan::scan(vec![cloning]);
+    let size = found.categories[0].items[0].size;
+    assert!(
+        (40_000..60_000).contains(&size),
+        "only `own` comes back: {size}"
+    );
 }
