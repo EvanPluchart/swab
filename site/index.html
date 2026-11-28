@@ -28,12 +28,12 @@
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
+<script src="strings.js" defer></script>
 <script src="i18n.js" defer></script>
 <script src="demo.js" defer></script>
 </head>
 <body>
-<svg class="sprite" aria-hidden="true" focusable="false">
-  <!-- Category icons: Lucide (ISC), see LICENSE-LUCIDE.txt. The others are Swab's own. -->
+<svg class="sprite sprite-line" aria-hidden="true" focusable="false">
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
   <symbol id="i-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/></symbol>
   <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></symbol>
@@ -48,6 +48,9 @@
   <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2.5" y="7.5" width="19" height="9" rx="1.6"/><path d="M6.5 7.5v3.2M10.5 7.5v4.6M14.5 7.5v3.2M18.5 7.5v4.6"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="10.5" rx="1.6"/><path d="M2.5 18.5h19"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5L4 12l4.5 4.5"/><path d="M15.5 7.5L20 12l-4.5 4.5"/><path d="M13.4 5.5l-2.8 13"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.8 12.6a9.2 9.2 0 0 1 12.4 0"/><path d="M9.1 16.1a4.4 4.4 0 0 1 5.8 0"/><circle cx="12" cy="19.3" r="0.9" fill="currentColor"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 28 14"><rect x="1" y="1.5" width="22.5" height="11" rx="3"/><rect x="3" y="3.5" width="15" height="7" rx="1.4" fill="currentColor" stroke="none"/><path d="M26 5.5v3" stroke-width="1.6"/></symbol>
   <symbol id="i-glyph" viewBox="0 0 18 18"><path d="M2.6 12.6 C 5.2 10.2 8.4 9.2 15.2 7.4" stroke-width="2.4"/><path d="M3.8 15.4 C 6.6 13.6 9.6 13 14.6 12" stroke-width="1.3" opacity=".55"/><path d="M5.4 2 L6.1 4.1 L8.2 4.8 L6.1 5.5 L5.4 7.6 L4.7 5.5 L2.6 4.8 L4.7 4.1 Z" fill="currentColor" stroke="none"/></symbol>
 </svg>
 
@@ -56,68 +59,151 @@
 <div class="lang-offer" id="lang-offer" hidden>
   <p id="lang-offer-text"></p>
   <button type="button" class="btn btn-small btn-primary" id="lang-offer-yes"></button>
-  <button type="button" class="icon-btn" id="lang-offer-no"><span aria-hidden="true">×</span><span class="vh" id="lang-offer-no-label">Dismiss</span></button>
+  <button type="button" class="icon-button" id="lang-offer-no"><span aria-hidden="true">×</span><span class="visually-hidden" id="lang-offer-no-label">Dismiss</span></button>
 </div>
 
-<header class="topbar">
-  <div class="wrap topbar-inner">
-    <a class="brand" href="./" aria-label="Swab">
-      <img src="favicon.svg" alt="" width="28" height="28">
-      <span>Swab</span>
-    </a>
-    <nav class="topnav" aria-label="Sections">
-      <a href="#safe" data-i18n="nav.safe">Safety</a>
-      <a href="#cleans" data-i18n="nav.cleans">What it cleans</a>
-      <a href="#install" data-i18n="nav.install">Install</a>
-    </nav>
-    <a class="btn btn-primary btn-small" href="https://github.com/EvanPluchart/swab/releases/latest" data-i18n="cta.download">Download for Mac</a>
-  </div>
-</header>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="tile-blue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fb0ff"/><stop offset="1" stop-color="#1a62de"/></linearGradient>
+    <linearGradient id="tile-graphite" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b525b"/><stop offset="1" stop-color="#1e2329"/></linearGradient>
+    <linearGradient id="tile-teal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3fdcb9"/><stop offset="1" stop-color="#1680b8"/></linearGradient>
+    <linearGradient id="folder-back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fae98"/><stop offset="1" stop-color="#1f8c86"/></linearGradient>
+    <linearGradient id="folder-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fe7cf"/><stop offset="1" stop-color="#36c3b0"/></linearGradient>
+    <linearGradient id="bin-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".85"/><stop offset="1" stop-color="#d6dde4" stop-opacity=".7"/></linearGradient>
+  </defs>
+  <symbol id="app-download" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#tile-blue)"/><path d="M32 15v25M21 30l11 11 11-11M18 48h28" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="app-code" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#tile-graphite)"/><path d="M24 21l-11 11 11 11M40 21l11 11-11 11M35.5 17l-7 30" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="app-globe" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#tile-teal)"/><g fill="none" stroke="#fff" stroke-width="3.6"><circle cx="32" cy="32" r="17"/><path d="M15 32h34"/><path d="M32 15c5 5 7.4 10.7 7.4 17S37 44 32 49c-5-5-7.4-10.7-7.4-17S27 20 32 15z"/></g></symbol>
+  <symbol id="app-folder" viewBox="0 0 64 64"><path d="M6 15a5 5 0 0 1 5-5h13l5 5h24a5 5 0 0 1 5 5v31a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5z" fill="url(#folder-back)"/><path d="M6 24a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v27a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5z" fill="url(#folder-front)"/><path d="M22 39c5-4 11-5.6 20-8" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="3.4" stroke-linecap="round"/></symbol>
+  <symbol id="app-bin" viewBox="0 0 64 64"><path d="M14 16h36l-3.4 38.5a4 4 0 0 1-4 3.5H21.4a4 4 0 0 1-4-3.5z" fill="url(#bin-glass)" stroke="#9aa6b2" stroke-width="1.5"/><rect x="11" y="10" width="42" height="7" rx="3.5" fill="#e9eef2" stroke="#9aa6b2" stroke-width="1.5"/><path d="M25 24l1 26M32 24v26M39 24l-1 26" stroke="#a9b4bf" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
 
 <main id="main">
-  <section class="hero" aria-labelledby="hero-title">
-    <div class="wrap">
-      <div class="stage" id="stage">
-        <div class="menubar">
-          <span class="mb-apple" aria-hidden="true"></span>
-          <span class="mb-app" aria-hidden="true">Finder</span>
-          <span class="mb-spacer"></span>
-          <button type="button" class="mb-swab" id="mb-swab" aria-expanded="false" aria-controls="panel" aria-label="Swab, 42 GB free">
-            <svg class="glyph" aria-hidden="true"><use href="#i-glyph"/></svg>
-            <span class="mb-free" id="mb-free">42 GB</span>
-          </button>
-          <span class="mb-item mb-clock" aria-hidden="true" id="mb-clock">Fri 9:41</span>
-        </div>
-        <div class="hero-copy">
-          <h1 id="hero-title" data-i18n="hero.title">Make room on your Mac. Only what you tick goes.</h1>
-          <p class="lede" data-i18n="hero.lede">Swab sits in the menu bar, shows what takes up room and what can safely go, and removes only what you tick.</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/EvanPluchart/swab/releases/latest" data-i18n="cta.download">Download for Mac</a>
-            <span class="meta" data-i18n="hero.meta">Free and open source · macOS 11 or later · Apple silicon</span>
-          </div>
-        </div>
+  <section class="desktop" id="stage" aria-labelledby="hero-title">
+    <svg class="wallpaper" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="wallpaper-base" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="wallpaper-stop-1"/><stop offset=".55" class="wallpaper-stop-2"/><stop offset="1" class="wallpaper-stop-3"/></linearGradient>
+        <linearGradient id="wallpaper-wipe" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#36d6b2"/><stop offset="1" stop-color="#145fd6"/></linearGradient>
+        <filter id="wallpaper-haze" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="70"/></filter>
+        <filter id="wallpaper-soften" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
+        <filter id="wallpaper-grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+      </defs>
+      <rect width="1600" height="1000" fill="url(#wallpaper-base)"/>
+      <ellipse class="wallpaper-glow-teal" cx="260" cy="180" rx="560" ry="360" filter="url(#wallpaper-haze)"/>
+      <ellipse class="wallpaper-glow-blue" cx="1380" cy="900" rx="640" ry="400" filter="url(#wallpaper-haze)"/>
+      <path class="wallpaper-wipe-wide" d="M-120 860 C 380 640, 880 540, 1720 300" stroke="url(#wallpaper-wipe)" filter="url(#wallpaper-soften)"/>
+      <path class="wallpaper-wipe-thin" d="M-80 1010 C 460 840, 980 780, 1720 600" stroke="url(#wallpaper-wipe)" filter="url(#wallpaper-soften)"/>
+      <path class="wallpaper-edge" d="M-120 752 C 380 532, 880 432, 1720 192"/>
+      <path class="wallpaper-sparkle" d="M1190 170 l14 42 42 14 -42 14 -14 42 -14 -42 -42 -14 42 -14z"/>
+      <path class="wallpaper-sparkle is-small" d="M1300 250 l7 20 20 7 -20 7 -7 20 -7 -20 -20 -7 20 -7z"/>
+      <rect class="wallpaper-grain" width="1600" height="1000" filter="url(#wallpaper-grain)"/>
+    </svg>
 
-        <p class="hint" id="hint"><span data-i18n="demo.hint">Try it: click Swab in the menu bar</span> <span class="hint-arrow" aria-hidden="true">↑</span></p>
-
-        <div class="panel" id="panel" role="region" aria-label="Swab panel (example)" data-i18n-aria="demo.panel" hidden>
-          <div class="panel-scroll" id="panel-scroll" tabindex="-1"></div>
-          <div class="veil" id="veil" hidden></div>
-          <div class="dialog" id="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text" hidden>
-            <h3 id="dlg-title"></h3>
-            <p id="dlg-text"></p>
-            <div class="dialog-actions">
-              <button type="button" class="pbtn pbtn-danger" id="dlg-clean">Clean Up <kbd>⌘⌫</kbd></button>
-              <button type="button" class="pbtn pbtn-primary" id="dlg-cancel">Cancel</button>
-            </div>
-          </div>
-        </div>
-        <noscript><p class="noscript" data-i18n="demo.noscript">The demo needs JavaScript. Everything else on this page works without it.</p></noscript>
-      </div>
-      <p class="stage-note"><span class="dot" aria-hidden="true"></span> <span data-i18n="demo.note">A demo with made-up files, running in this page. Nothing on your Mac is read or touched.</span> <span class="keys" data-i18n-html="demo.keys">Keys: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> ticks, <kbd>→</kbd> opens, <kbd>⌘⌫</kbd> cleans up, <kbd>Esc</kbd> closes.</span> <button type="button" class="linkbtn-page" id="demo-reset" data-i18n="demo.reset" hidden>Start the demo over</button></p>
+    <div class="menubar">
+      <span class="menubar-logo" aria-hidden="true"></span>
+      <a class="menubar-app" href="./">Swab</a>
+      <nav class="menubar-menus" aria-label="Sections">
+        <a href="#story" data-i18n="nav.story">How it goes</a>
+        <a href="#safe" data-i18n="nav.safe">Safety</a>
+        <a href="#cleans" data-i18n="nav.cleans">What it cleans</a>
+        <a href="#install" data-i18n="nav.install">Install</a>
+      </nav>
+      <span class="menubar-spacer"></span>
+      <button type="button" class="menubar-swab" id="menubar-swab" aria-expanded="false" aria-controls="panel" aria-label="Swab, 42 GB free">
+        <svg class="glyph" aria-hidden="true"><use href="#i-glyph"/></svg>
+        <span class="menubar-free" id="menubar-free">42 GB</span>
+      </button>
+      <details class="menubar-language">
+        <summary aria-label="Language" data-i18n-aria="dock.language"><svg aria-hidden="true"><use href="#i-globe"/></svg><span class="menubar-language-code" id="menubar-language-code">EN</span></summary>
+        <ul class="menu" aria-label="Language" data-i18n-aria="dock.language">
+          <li><a href="?lang=en" hreflang="en" lang="en" data-lang="en">English</a></li>
+          <li><a href="?lang=fr" hreflang="fr" lang="fr" data-lang="fr">Français</a></li>
+          <li><a href="?lang=es" hreflang="es" lang="es" data-lang="es">Español</a></li>
+          <li><a href="?lang=ko" hreflang="ko" lang="ko" data-lang="ko">한국어</a></li>
+        </ul>
+      </details>
+      <span class="menubar-status" aria-hidden="true"><svg class="menubar-wifi"><use href="#i-wifi"/></svg><svg class="menubar-battery"><use href="#i-battery"/></svg></span>
+      <time class="menubar-clock" id="menubar-clock"></time>
     </div>
+
+    <aside class="notification" id="notification" aria-labelledby="notification-title">
+      <img class="notification-icon" src="favicon.svg" alt="" width="36" height="36">
+      <div class="notification-text">
+        <b id="notification-title" data-i18n="notification.title">Swab is running</b>
+        <p data-i18n="notification.body">This Mac is a live demo with made-up files: nothing on yours is read or touched. Click Swab in the menu bar to see what it would clean.</p>
+      </div>
+      <button type="button" class="notification-action" id="notification-open" data-i18n="notification.action">Open Swab</button>
+    </aside>
+
+    <article class="window" aria-labelledby="hero-title">
+      <div class="window-titlebar">
+        <span class="window-controls" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="window-title">Swab</span>
+      </div>
+      <div class="window-body">
+        <img class="window-icon" src="favicon.svg" alt="" width="68" height="68">
+        <h1 id="hero-title" data-i18n="hero.title">Make room on your Mac. Only what you tick goes.</h1>
+        <p class="lede" data-i18n="hero.lede">Swab sits in the menu bar, shows what takes up room and what can safely go, and removes only what you tick.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-large" href="https://github.com/EvanPluchart/swab/releases/latest" data-i18n="cta.download">Download for Mac</a>
+          <a class="btn btn-ghost" href="https://github.com/EvanPluchart/swab" data-i18n="open.cta">See the code on GitHub</a>
+        </div>
+        <p class="meta" data-i18n="hero.meta">Free and open source · macOS 11 or later · Apple silicon</p>
+        <p class="window-keys" data-i18n-html="demo.keys">Keys: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> ticks, <kbd>→</kbd> opens, <kbd>⌘⌫</kbd> cleans up, <kbd>Esc</kbd> closes.</p>
+        <button type="button" class="page-link-button" id="demo-reset" data-i18n="demo.reset" hidden>Start the demo over</button>
+      </div>
+    </article>
+
+    <ul class="desktop-icons">
+      <li><a class="desktop-icon" href="https://github.com/EvanPluchart/swab/releases/latest"><svg class="desktop-icon-image" aria-hidden="true"><use href="#app-download"/></svg><span data-i18n="icon.download">Download Swab</span></a></li>
+      <li><a class="desktop-icon" href="https://github.com/EvanPluchart/swab"><svg class="desktop-icon-image" aria-hidden="true"><use href="#app-code"/></svg><span data-i18n="icon.code">Source code</span></a></li>
+      <li><a class="desktop-icon" href="#story"><svg class="desktop-icon-image" aria-hidden="true"><use href="#app-folder"/></svg><span data-i18n="nav.story">How it goes</span></a></li>
+      <li><a class="desktop-icon" href="#safe"><svg class="desktop-icon-image" aria-hidden="true"><use href="#app-folder"/></svg><span data-i18n="nav.safe">Safety</span></a></li>
+    </ul>
+
+    <nav class="dock" aria-label="Dock">
+      <button type="button" class="dock-item" id="dock-swab"><img src="favicon.svg" alt="" width="52" height="52"><span class="dock-label" data-i18n="dock.swab">Open Swab</span></button>
+      <span class="dock-separator" aria-hidden="true"></span>
+      <a class="dock-item" href="https://github.com/EvanPluchart/swab/releases/latest"><svg aria-hidden="true"><use href="#app-download"/></svg><span class="dock-label" data-i18n="cta.download">Download for Mac</span></a>
+      <a class="dock-item" href="https://github.com/EvanPluchart/swab"><svg aria-hidden="true"><use href="#app-code"/></svg><span class="dock-label" data-i18n="icon.code">Source code</span></a>
+      <a class="dock-item" href="#languages"><svg aria-hidden="true"><use href="#app-globe"/></svg><span class="dock-label" data-i18n="dock.language">Language</span></a>
+      <a class="dock-item" href="#install"><svg aria-hidden="true"><use href="#app-folder"/></svg><span class="dock-label" data-i18n="nav.install">Install</span></a>
+      <span class="dock-separator" aria-hidden="true"></span>
+      <a class="dock-item" href="#cleans"><svg aria-hidden="true"><use href="#app-bin"/></svg><span class="dock-label" data-i18n="nav.cleans">What it cleans</span></a>
+    </nav>
+
+    <a class="scroll-hint" href="#story"><span data-i18n="scroll">Scroll to read more</span> <span aria-hidden="true">↓</span></a>
+
+    <div class="panel" id="panel" role="region" aria-label="Swab panel (example)" data-i18n-aria="demo.panel" hidden>
+      <div class="panel-scroll" id="panel-scroll" tabindex="-1"></div>
+      <div class="veil" id="veil" hidden></div>
+      <div class="dialog" id="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-text" hidden>
+        <h3 id="dialog-title"></h3>
+        <p id="dialog-text"></p>
+        <div class="dialog-actions">
+          <button type="button" class="panel-button panel-button-danger" id="dialog-clean">Clean Up <kbd>⌘⌫</kbd></button>
+          <button type="button" class="panel-button panel-button-primary" id="dialog-cancel">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <noscript><p class="noscript" data-i18n="demo.noscript">The demo needs JavaScript. Everything else on this page works without it.</p></noscript>
   </section>
 
-  <section class="story" aria-labelledby="story-title">
+  <nav class="topbar" aria-label="Site">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./" aria-label="Swab"><img src="favicon.svg" alt="" width="28" height="28"><span>Swab</span></a>
+      <div class="topnav">
+        <a href="#story" data-i18n="nav.story">How it goes</a>
+        <a href="#safe" data-i18n="nav.safe">Safety</a>
+        <a href="#cleans" data-i18n="nav.cleans">What it cleans</a>
+        <a href="#install" data-i18n="nav.install">Install</a>
+      </div>
+      <a class="btn btn-primary btn-small" href="https://github.com/EvanPluchart/swab/releases/latest" data-i18n="cta.download">Download for Mac</a>
+    </div>
+  </nav>
+
+  <section class="story" id="story" aria-labelledby="story-title">
     <div class="wrap">
       <h2 id="story-title" class="section-title" data-i18n="story.title">How it goes</h2>
       <ol class="chapters">
@@ -127,9 +213,9 @@
             <p data-i18n="story.1.p">Caches, logs and old installers pile up without a word. Swab keeps the free space in the menu bar, so you see it coming.</p>
           </div>
           <div class="mock mock-bars" aria-hidden="true">
-            <div class="mock-bar"><span class="mb-when" data-i18n="mock.mon">Monday</span><span class="mb-swab-static"><svg class="glyph"><use href="#i-glyph"/></svg>42 GB</span><span>9:41</span></div>
-            <div class="mock-bar"><span class="mb-when" data-i18n="mock.thu">Thursday</span><span class="mb-swab-static"><svg class="glyph"><use href="#i-glyph"/></svg>18 GB</span><span>9:41</span></div>
-            <div class="mock-bar"><span class="mb-when" data-i18n="mock.today">Today</span><span class="mb-swab-static is-low"><svg class="glyph"><use href="#i-glyph"/></svg>6.0 GB</span><span>9:41</span></div>
+            <div class="mock-bar"><span class="menubar-day" data-i18n="mock.mon">Monday</span><span class="menubar-item-static"><svg class="glyph"><use href="#i-glyph"/></svg>42 GB</span><span>9:41</span></div>
+            <div class="mock-bar"><span class="menubar-day" data-i18n="mock.thu">Thursday</span><span class="menubar-item-static"><svg class="glyph"><use href="#i-glyph"/></svg>18 GB</span><span>9:41</span></div>
+            <div class="mock-bar"><span class="menubar-day" data-i18n="mock.today">Today</span><span class="menubar-item-static is-low"><svg class="glyph"><use href="#i-glyph"/></svg>6.0 GB</span><span>9:41</span></div>
           </div>
         </li>
         <li class="chapter">
@@ -138,11 +224,11 @@
             <p data-i18n="story.2.p">One click: how much can go, and from where, in one sentence. The scan only reads.</p>
           </div>
           <div class="mock" aria-hidden="true">
-            <div class="p-sec">
-              <div class="figures"><div class="fig-free">6.0 GB <span>free</span></div><div class="fig-go">10 GB <span>can go</span></div></div>
+            <div class="panel-section">
+              <div class="figures"><div class="figure-free">6.0 GB <span>free</span></div><div class="figure-go">10 GB <span>can go</span></div></div>
               <div class="diskbar"><i class="used" style="width:96.8%"></i><i class="go" style="width:2%"></i></div>
-              <p class="summary">Swab can free <b>10 GB</b> safely, mostly from <span class="mini t-blue"><svg><use href="#i-hammer"/></svg></span><b>Xcode build files,</b> <span class="mini t-violet"><svg><use href="#i-package"/></svg></span><b>Developer downloads and</b> <span class="mini t-teal"><svg><use href="#i-window"/></svg></span><b>App temporary files.</b> You'll then have <b>16 GB</b> free.</p>
-              <span class="pbtn pbtn-primary pbtn-wide">Clean Up 10 GB <kbd>⌘⌫</kbd></span>
+              <p class="summary">Swab can free <b>10 GB</b> safely, mostly from <span class="mini tint-blue"><svg><use href="#i-hammer"/></svg></span><b>Xcode build files,</b> <span class="mini tint-violet"><svg><use href="#i-package"/></svg></span><b>Developer downloads and</b> <span class="mini tint-teal"><svg><use href="#i-window"/></svg></span><b>App temporary files.</b> You'll then have <b>16 GB</b> free.</p>
+              <span class="panel-button panel-button-primary panel-button-wide">Clean Up 10 GB <kbd>⌘⌫</kbd></span>
             </div>
           </div>
         </li>
@@ -153,11 +239,11 @@
           </div>
           <div class="mock" aria-hidden="true">
             <ul class="rows">
-              <li class="row"><span class="cb mixed"></span><span class="tile-sm t-teal"><svg><use href="#i-window"/></svg></span><span class="r-main"><span class="r-title">App temporary files</span><span class="r-sub">3 of 4 ticked · used 25 min ago</span></span><span class="r-size">788 MB</span><span class="r-open is-open"><svg><use href="#i-chevron"/></svg></span></li>
-              <li class="row child"><span class="cb on"></span><span class="app-tile" style="background:#1db954">S</span><span class="r-main"><span class="r-title">Spotify</span><span class="r-sub">used 2 hours ago</span></span><span class="r-size">486 MB</span></li>
-              <li class="row child"><span class="cb on"></span><span class="app-tile" style="background:#1a8cff">S</span><span class="r-main"><span class="r-title">Safari</span><span class="r-sub">used 39 min ago</span></span><span class="r-size">214 MB</span></li>
-              <li class="row child"><span class="cb"></span><span class="tile-sm t-teal" style="width:24px;height:24px"><svg><use href="#i-window"/></svg></span><span class="r-main"><span class="r-title">Playwright browsers</span><span class="r-sub warn">Comes back only if you reinstall it</span></span><span class="r-size">50 MB<small>2 months ago</small></span></li>
-              <li class="row child"><span class="cb on"></span><span class="app-tile" style="background:#e8b400">N</span><span class="r-main"><span class="r-title">Notes</span><span class="r-sub">used 25 min ago</span></span><span class="r-size">38 MB</span></li>
+              <li class="row"><span class="tick is-mixed"></span><span class="category-icon tint-teal"><svg><use href="#i-window"/></svg></span><span class="row-text"><span class="row-title">App temporary files</span><span class="row-detail">3 of 4 ticked · used 25 min ago</span></span><span class="row-size">788 MB</span><span class="row-expand is-open"><svg><use href="#i-chevron"/></svg></span></li>
+              <li class="row child"><span class="tick is-ticked"></span><span class="app-tile" style="background:#1db954">S</span><span class="row-text"><span class="row-title">Spotify</span><span class="row-detail">used 2 hours ago</span></span><span class="row-size">486 MB</span></li>
+              <li class="row child"><span class="tick is-ticked"></span><span class="app-tile" style="background:#1a8cff">S</span><span class="row-text"><span class="row-title">Safari</span><span class="row-detail">used 39 min ago</span></span><span class="row-size">214 MB</span></li>
+              <li class="row child"><span class="tick"></span><span class="category-icon is-small tint-teal"><svg><use href="#i-window"/></svg></span><span class="row-text"><span class="row-title">Playwright browsers</span><span class="row-detail warn">Comes back only if you reinstall it</span></span><span class="row-size">50 MB<small>2 months ago</small></span></li>
+              <li class="row child"><span class="tick is-ticked"></span><span class="app-tile" style="background:#e8b400">N</span><span class="row-text"><span class="row-title">Notes</span><span class="row-detail">used 25 min ago</span></span><span class="row-size">38 MB</span></li>
             </ul>
           </div>
         </li>
@@ -167,12 +253,12 @@
             <p data-i18n="story.4.p">One confirmation, a clean-up you can stop, then the free space as macOS itself counts it.</p>
           </div>
           <div class="mock" aria-hidden="true">
-            <div class="p-sec">
+            <div class="panel-section">
               <div class="result-head"><svg><use href="#i-check"/></svg>Freed 10 GB</div>
-              <ul class="rows flat">
-                <li class="row child"><span class="tile-sm t-blue"><svg><use href="#i-hammer"/></svg></span><span class="r-main"><span class="r-title">Xcode build files</span><span class="r-sub">3 items</span></span><span class="r-size">6.8 GB</span></li>
-                <li class="row child"><span class="tile-sm t-violet"><svg><use href="#i-package"/></svg></span><span class="r-main"><span class="r-title">Developer downloads</span><span class="r-sub">4 items</span></span><span class="r-size">2.4 GB</span></li>
-                <li class="row child"><span class="tile-sm t-teal"><svg><use href="#i-window"/></svg></span><span class="r-main"><span class="r-title">App temporary files</span><span class="r-sub">5 items</span></span><span class="r-size">803 MB</span></li>
+              <ul class="rows result-rows">
+                <li class="row child"><span class="category-icon tint-blue"><svg><use href="#i-hammer"/></svg></span><span class="row-text"><span class="row-title">Xcode build files</span><span class="row-detail">3 items</span></span><span class="row-size">6.8 GB</span></li>
+                <li class="row child"><span class="category-icon tint-violet"><svg><use href="#i-package"/></svg></span><span class="row-text"><span class="row-title">Developer downloads</span><span class="row-detail">4 items</span></span><span class="row-size">2.4 GB</span></li>
+                <li class="row child"><span class="category-icon tint-teal"><svg><use href="#i-window"/></svg></span><span class="row-text"><span class="row-title">App temporary files</span><span class="row-detail">5 items</span></span><span class="row-size">803 MB</span></li>
               </ul>
               <p class="mock-line">macOS now shows 16 GB free, 10 GB more than before.</p>
             </div>
@@ -192,7 +278,7 @@
           <div class="mock mock-dialog" aria-hidden="true">
             <b>Clean up 10 GB?</b>
             <p>15 items will be deleted permanently and cannot be recovered. 2 items will be moved to the Trash.</p>
-            <div class="dialog-actions"><span class="pbtn pbtn-danger">Clean Up <kbd>⌘⌫</kbd></span><span class="pbtn pbtn-primary is-default">Cancel</span></div>
+            <div class="dialog-actions"><span class="panel-button panel-button-danger">Clean Up <kbd>⌘⌫</kbd></span><span class="panel-button panel-button-primary is-default">Cancel</span></div>
           </div>
           </div>
           <h3 data-i18n="safe.1.t">Nothing goes without your yes</h3>
@@ -201,7 +287,7 @@
         <article class="proof">
           <div class="proof-stage">
           <div class="mock" aria-hidden="true">
-            <ul class="rows"><li class="row child solo"><svg class="r-lock"><use href="#i-lock"/></svg><span class="app-tile" style="background:#fa3c55">M</span><span class="r-main"><span class="r-title">Music</span><span class="r-sub warn">Music is open: quit it to clean this</span></span><span class="r-size">67 MB<small>2 days ago</small></span></li></ul>
+            <ul class="rows"><li class="row child solo"><svg class="row-lock"><use href="#i-lock"/></svg><span class="app-tile" style="background:#fa3c55">M</span><span class="row-text"><span class="row-title">Music</span><span class="row-detail warn">Music is open: quit it to clean this</span></span><span class="row-size">67 MB<small>2 days ago</small></span></li></ul>
           </div>
           </div>
           <h3 data-i18n="safe.2.t">Open apps are left alone</h3>
@@ -210,7 +296,7 @@
         <article class="proof">
           <div class="proof-stage">
           <div class="mock" aria-hidden="true">
-            <ul class="rows"><li class="row solo-cat"><span class="cb on"></span><span class="tile-sm t-orange"><svg><use href="#i-download"/></svg></span><span class="r-main"><span class="r-title">Old installers</span><span class="r-sub">2 items · used 2 months ago · <mark>to Trash</mark></span></span><span class="r-size">410 MB</span></li></ul>
+            <ul class="rows"><li class="row solo-category"><span class="tick is-ticked"></span><span class="category-icon tint-orange"><svg><use href="#i-download"/></svg></span><span class="row-text"><span class="row-title">Old installers</span><span class="row-detail">2 items · used 2 months ago · <mark>to Trash</mark></span></span><span class="row-size">410 MB</span></li></ul>
           </div>
           </div>
           <h3 data-i18n="safe.3.t">Your files go to the Trash</h3>
@@ -219,7 +305,7 @@
         <article class="proof">
           <div class="proof-stage">
           <div class="mock" aria-hidden="true">
-            <div class="p-sec">
+            <div class="panel-section">
               <div class="result-head small"><svg><use href="#i-check"/></svg>Freed 10 GB</div>
               <p class="mock-line"><mark>macOS now shows 16 GB free, 10 GB more than before.</mark></p>
             </div>
@@ -237,13 +323,13 @@
       <h2 id="cleans-title" class="section-title" data-i18n="cleans.title">What Swab cleans</h2>
       <p class="section-lede" data-i18n="cleans.lede">A fixed list of places, the same on every Mac. Nothing outside them, never the folders themselves, never through a symbolic link.</p>
       <ul class="clean-list">
-        <li><span class="ct t-teal"><svg aria-hidden="true"><use href="#i-window"/></svg></span><div><h3 data-i18n="c.temp.t">App temporary files</h3><p data-i18n="c.temp.p">The caches apps keep in your Library. They come back on their own when needed.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
-        <li><span class="ct t-amber"><svg aria-hidden="true"><use href="#i-scroll"/></svg></span><div><h3 data-i18n="c.logs.t">Activity and crash reports</h3><p data-i18n="c.logs.p">Logs written by apps and by macOS when something goes wrong.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
-        <li><span class="ct t-blue"><svg aria-hidden="true"><use href="#i-hammer"/></svg></span><div><h3 data-i18n="c.xcode.t">Xcode build files</h3><p data-i18n="c.xcode.p">DerivedData, device support files and simulator caches. Xcode rebuilds them.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
-        <li><span class="ct t-violet"><svg aria-hidden="true"><use href="#i-package"/></svg></span><div><h3 data-i18n="c.dev.t">Developer downloads</h3><p data-i18n="c.dev.p">Package caches of npm, Yarn, pnpm, Bun, pip, Homebrew, CocoaPods, Gradle and Cargo. Emptied; the folders stay.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
-        <li><span class="ct t-gray"><svg aria-hidden="true"><use href="#i-trash"/></svg></span><div><h3 data-i18n="c.trash.t">Trash</h3><p data-i18n="c.trash.p">What is already in the Trash. Unticked until you look at it.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
-        <li><span class="ct t-indigo"><svg aria-hidden="true"><use href="#i-archive"/></svg></span><div><h3 data-i18n="c.arch.t">Saved Xcode builds</h3><p data-i18n="c.arch.p">Archives of apps you built. Unticked until you look at them.</p></div><span class="fate fate-trash" data-i18n="fate.trash">To the Trash</span></li>
-        <li><span class="ct t-orange"><svg aria-hidden="true"><use href="#i-download"/></svg></span><div><h3 data-i18n="c.inst.t">Old installers</h3><p data-i18n="c.inst.p">.dmg, .pkg and .zip files in Downloads, untouched for 30 days. Unticked until you look at them.</p></div><span class="fate fate-trash" data-i18n="fate.trash">To the Trash</span></li>
+        <li><span class="category-tile tint-teal"><svg aria-hidden="true"><use href="#i-window"/></svg></span><div><h3 data-i18n="c.temp.t">App temporary files</h3><p data-i18n="c.temp.p">The caches apps keep in your Library. They come back on their own when needed.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
+        <li><span class="category-tile tint-amber"><svg aria-hidden="true"><use href="#i-scroll"/></svg></span><div><h3 data-i18n="c.logs.t">Activity and crash reports</h3><p data-i18n="c.logs.p">Logs written by apps and by macOS when something goes wrong.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
+        <li><span class="category-tile tint-blue"><svg aria-hidden="true"><use href="#i-hammer"/></svg></span><div><h3 data-i18n="c.xcode.t">Xcode build files</h3><p data-i18n="c.xcode.p">DerivedData, device support files and simulator caches. Xcode rebuilds them.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
+        <li><span class="category-tile tint-violet"><svg aria-hidden="true"><use href="#i-package"/></svg></span><div><h3 data-i18n="c.dev.t">Developer downloads</h3><p data-i18n="c.dev.p">Package caches of npm, Yarn, pnpm, Bun, pip, Homebrew, CocoaPods, Gradle and Cargo. Emptied; the folders stay.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
+        <li><span class="category-tile tint-gray"><svg aria-hidden="true"><use href="#i-trash"/></svg></span><div><h3 data-i18n="c.trash.t">Trash</h3><p data-i18n="c.trash.p">What is already in the Trash. Unticked until you look at it.</p></div><span class="fate" data-i18n="fate.delete">Deleted for good</span></li>
+        <li><span class="category-tile tint-indigo"><svg aria-hidden="true"><use href="#i-archive"/></svg></span><div><h3 data-i18n="c.arch.t">Saved Xcode builds</h3><p data-i18n="c.arch.p">Archives of apps you built. Unticked until you look at them.</p></div><span class="fate fate-trash" data-i18n="fate.trash">To the Trash</span></li>
+        <li><span class="category-tile tint-orange"><svg aria-hidden="true"><use href="#i-download"/></svg></span><div><h3 data-i18n="c.inst.t">Old installers</h3><p data-i18n="c.inst.p">.dmg, .pkg and .zip files in Downloads, untouched for 30 days. Unticked until you look at them.</p></div><span class="fate fate-trash" data-i18n="fate.trash">To the Trash</span></li>
       </ul>
       <p class="aside" data-i18n="cleans.never">Swab has no automatic mode and does not uninstall apps. It also shows the five apps using the most memory or CPU, read only.</p>
     </div>
@@ -303,7 +389,7 @@
 
 <footer class="footer">
   <div class="wrap footer-inner">
-    <nav class="langs" aria-label="Language">
+    <nav class="langs" id="languages" aria-label="Language">
       <a href="?lang=en" hreflang="en" lang="en" data-lang="en">English</a>
       <a href="?lang=fr" hreflang="fr" lang="fr" data-lang="fr">Français</a>
       <a href="?lang=es" hreflang="es" lang="es" data-lang="es">Español</a>
