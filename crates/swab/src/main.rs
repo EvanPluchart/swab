@@ -1,6 +1,11 @@
 //! Swab: clean up your Mac's storage, easily and safely.
 
+mod apps;
+mod brand;
 mod view;
+
+use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::component::{Theme, ThemeMode, TitleBar};
 use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
@@ -10,9 +15,12 @@ pub(crate) static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::
 
 fn main() {
     STARTED.get_or_init(std::time::Instant::now);
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    // SWAB_HOME scans another folder as if it were the home (captures on a made-up home).
+    let home = std::env::var_os("SWAB_HOME")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from);
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(brand::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             // SWAB_APPEARANCE=light|dark pins the theme for one run; captures use it.
@@ -25,6 +33,8 @@ fn main() {
                 Some(mode) => Theme::change(mode, None, cx),
                 None => Theme::sync_system_appearance(None, cx),
             }
+            brand::apply(cx);
+            view::bind_keys(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -34,21 +44,29 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(760.), px(800.)),
+                    size(px(460.), px(760.)),
                     cx,
                 ))),
-                window_min_size: Some(size(px(560.), px(420.))),
+                window_min_size: Some(size(px(400.), px(540.))),
                 app_id: Some("swab".into()),
                 ..TitleBar::window_options()
             };
             let startup = view::Startup {
-                scan: std::env::var_os("SWAB_SCAN_AT_START").is_some(),
-                // SWAB_EXPAND=<rule id> opens that category once scanned; captures use it.
+                // SWAB_EXPAND=<rule id> opens that category once scanned.
                 expand: std::env::var("SWAB_EXPAND").ok(),
                 follow_system: pinned.is_none(),
                 // SWAB_PREVIEW_CONFIRMATION=1 opens the confirmation once scanned, in a run that
-                // cannot clean; its capture uses it.
+                // cannot clean.
                 preview_confirmation: std::env::var_os("SWAB_PREVIEW_CONFIRMATION").is_some(),
+                // SWAB_DEMO_CLEAN=1 cleans what is ticked once scanned, only when SWAB_HOME is under
+                // the temporary folder (view::demo_home_allowed); SWAB_DEMO_SLOW_MS slows it down.
+                demo_clean: std::env::var_os("SWAB_DEMO_CLEAN").is_some()
+                    && std::env::var_os("SWAB_HOME").is_some(),
+                demo_slow: std::env::var("SWAB_DEMO_SLOW_MS")
+                    .ok()
+                    .and_then(|ms| ms.parse().ok())
+                    .map(Duration::from_millis),
+                ..view::Startup::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Swab");

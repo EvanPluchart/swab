@@ -41,7 +41,7 @@ pub struct Progress<'a> {
 
 /// Cleans the ticked items of `scan`, with the system's Trash.
 pub fn clean(scan: &Scan) -> Outcome {
-    clean_with(scan, &trash, &AtomicBool::new(false), &mut |_| {})
+    clean_with(scan, &system_trash, &AtomicBool::new(false), &mut |_| {})
 }
 
 /// [`clean`] with another Trash (tests use a temporary folder), a stop switch checked before each
@@ -184,7 +184,8 @@ fn refused(why: &str) -> io::Error {
 }
 
 #[cfg(target_os = "macos")]
-fn trash(path: &Path) -> io::Result<()> {
+/// Moves `path` to the Trash of its volume, as Finder does.
+pub fn system_trash(path: &Path) -> io::Result<()> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let path = path
         .to_str()
@@ -196,7 +197,7 @@ fn trash(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn trash(_: &Path) -> io::Result<()> {
+pub fn system_trash(_: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "no Trash on this platform yet",

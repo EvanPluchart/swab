@@ -46,6 +46,11 @@ impl Category {
         self.items.iter().map(|item| item.size).sum()
     }
 
+    /// The newest change among its items.
+    pub fn modified(&self) -> Option<SystemTime> {
+        self.items.iter().filter_map(|item| item.modified).max()
+    }
+
     pub fn selected_size(&self) -> u64 {
         self.items
             .iter()

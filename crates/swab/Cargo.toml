@@ -13,6 +13,12 @@ workspace = true
 swab-core.workspace = true
 gpui-kit.workspace = true
 
+# App names and icons, and the apps open now; already in the lock through GPUI.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSString", "NSURL", "NSData", "NSArray", "NSGeometry", "NSDictionary"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile = "3"

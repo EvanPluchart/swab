@@ -20,7 +20,7 @@ if [ ! -x "$helper" ] || [ scripts/window-id.swift -nt "$helper" ]; then
 fi
 
 log=$(mktemp -t swab-capture)
-SWAB_SCAN_AT_START=1 nice -n 10 "$bin" >"$log" 2>&1 &
+nice -n 10 "$bin" >"$log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -f "$log"' EXIT
 

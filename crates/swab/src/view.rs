@@ -1,37 +1,113 @@
-//! Swab's one window: the disk, the scan, the categories and their items, the clean-up.
+//! Swab's one window, compact and in one column: the answer first (what is free, what is ready, one
+//! sentence and one button), then the categories in two levels, then the clean-up and its result.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, Theme,
     TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div, px,
+    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _, Context,
+    ElementId, FocusHandle, Focusable, Global, Hsla, Image, ImageFormat, InteractiveElement as _,
+    IntoElement, KeyBinding, ListAlignment, ListState, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div, img,
+    list, px, relative,
 };
 use swab_core::catalog::{self, Action, Safety};
+use swab_core::clean::{Progress as CleanProgress, clean_with, system_trash};
 use swab_core::disk::{self, Space};
-use swab_core::format;
-use swab_core::{Category, Scan};
+use swab_core::scan::{Event, THREADS, scan_with};
+use swab_core::{Category, Item, Scan, format};
 
-/// Rows shown under an expanded category; the rest is counted.
-// ponytail: a plain list, a virtual list if a category ever holds thousands of items.
-const MAX_ROWS: usize = 200;
+use crate::apps;
+use crate::brand;
 
 /// Where macOS lists the apps that have Full Disk Access.
 const FULL_DISK_ACCESS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+/// The key context of Swab's window.
+const CONTEXT: &str = "Swab";
+/// How often the window reads a running scan or clean-up.
+const POLL: Duration = Duration::from_millis(80);
 
-/// How the window starts; the defaults are a plain launch. `scripts/capture.sh` sets the rest.
+gpui_kit::actions!(
+    swab,
+    [
+        /// The next row.
+        Next,
+        /// The previous row.
+        Previous,
+        /// Tick or untick the row.
+        Toggle,
+        /// Open the row (a category shows its items, an item its place on disk).
+        Expand,
+        /// Close the row, or go back to its category.
+        Collapse,
+        /// Scan again.
+        Rescan,
+        /// Open the confirmation; inside it, clean up.
+        CleanUp,
+    ]
+);
+
+/// Swab's keys. ⌘⌫ is bound everywhere so it also confirms inside the confirmation; Return never
+/// cleans.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("down", Next, Some(CONTEXT)),
+        KeyBinding::new("up", Previous, Some(CONTEXT)),
+        KeyBinding::new("space", Toggle, Some(CONTEXT)),
+        KeyBinding::new("right", Expand, Some(CONTEXT)),
+        KeyBinding::new("enter", Expand, Some(CONTEXT)),
+        KeyBinding::new("left", Collapse, Some(CONTEXT)),
+        KeyBinding::new("cmd-r", Rescan, Some(CONTEXT)),
+        KeyBinding::new("cmd-backspace", CleanUp, None),
+    ]);
+    cx.on_action(|_: &CleanUp, cx| clean_up_key(cx));
+}
+
+/// The window's view, for ⌘⌫ wherever the focus is (the confirmation is not inside the view).
+struct Main {
+    view: WeakEntity<Swab>,
+    window: AnyWindowHandle,
+}
+
+impl Global for Main {}
+
+fn clean_up_key(cx: &mut App) {
+    let Some(main) = cx.try_global::<Main>() else {
+        return;
+    };
+    let (view, window) = (main.view.clone(), main.window);
+    // The window is busy dispatching this key: act once it is done.
+    cx.defer(move |cx| {
+        window
+            .update(cx, |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    if this.confirming && window.has_active_dialog(cx) {
+                        window.close_dialog(cx);
+                        this.confirming = false;
+                        this.clean(cx);
+                    } else {
+                        this.confirm_clean(window, cx);
+                    }
+                })
+                .ok();
+            })
+            .ok();
+    });
+}
+
+/// How the window starts; the defaults are a plain launch. Captures and tests set the rest.
 #[derive(Clone, Debug)]
 pub struct Startup {
     pub scan: bool,
@@ -41,40 +117,166 @@ pub struct Startup {
     pub follow_system: bool,
     /// Open the confirmation once scanned, in a run that cannot clean (for its capture).
     pub preview_confirmation: bool,
+    /// Clean up what is ticked as soon as the scan ends, without asking: only for a home under the
+    /// temporary folder (captures of the clean-up; see [`demo_home_allowed`]).
+    pub demo_clean: bool,
+    /// Wait this long at each folder and each removed item, so a capture can catch the progress.
+    pub demo_slow: Option<Duration>,
+    /// The apps to treat as open, instead of asking macOS (tests).
+    pub running: Option<HashSet<String>>,
 }
 
 impl Default for Startup {
     fn default() -> Self {
         Self {
-            scan: false,
+            scan: true,
             expand: None,
             follow_system: true,
             preview_confirmation: false,
+            demo_clean: false,
+            demo_slow: None,
+            running: None,
         }
     }
 }
 
+/// A demonstration clean-up only ever runs on a home under the system's temporary folder.
+pub fn demo_home_allowed(home: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let home = real(home);
+    home.starts_with(real(&std::env::temp_dir())) || home.starts_with("/private/tmp")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Busy {
+enum Row {
+    Category(usize),
+    Item(usize, usize),
+}
+
+/// What a running scan has found so far, filled by the scanning threads.
+#[derive(Default)]
+struct Live {
+    looking: Option<PathBuf>,
+    arrived: Vec<Category>,
+    running: Option<HashSet<String>>,
+    finished: bool,
+}
+
+/// A running clean-up, shared with the thread that removes.
+struct Cleaning {
+    stop: AtomicBool,
+    total_bytes: u64,
+    state: Mutex<CleanState>,
+}
+
+#[derive(Default)]
+struct CleanState {
+    done: usize,
+    total: usize,
+    freed: u64,
+    path: Option<PathBuf>,
+    report: Option<Report>,
+}
+
+/// What a clean-up did, as the result screen says it.
+#[derive(Clone, Debug, Default)]
+struct Report {
+    /// Removed for good.
+    deleted_bytes: u64,
+    trashed: usize,
+    trashed_bytes: u64,
+    /// (what, why) in plain words.
+    failures: Vec<(String, String)>,
+    stopped: bool,
+    free_before: Option<u64>,
+    free_after: Option<u64>,
+}
+
+enum Phase {
     Scanning,
-    Cleaning,
+    Ready,
+    Cleaning(Arc<Cleaning>),
+    Done(Report),
+}
+
+/// An app's name and icon, once macOS has said.
+#[derive(Clone)]
+struct AppLook {
+    name: String,
+    icon: Option<Arc<Image>>,
+}
+
+/// The few colours a frame uses, read once from the theme.
+#[derive(Clone, Copy)]
+struct Colors {
+    fg: Hsla,
+    muted: Hsla,
+    surface: Hsla,
+    hover: Hsla,
+    border: Hsla,
+    primary: Hsla,
+    warning: Hsla,
+    /// Text that warns, readable on the surface (the kit's yellow is too light on white).
+    caution: Hsla,
+    danger: Hsla,
+    ready: Hsla,
+    track: Hsla,
+}
+
+impl Colors {
+    fn of(cx: &App) -> Self {
+        let theme = cx.theme();
+        Self {
+            fg: theme.foreground,
+            muted: theme.muted_foreground,
+            surface: theme.background,
+            hover: theme.muted,
+            border: theme.border.opacity(0.6),
+            primary: theme.primary,
+            warning: theme.warning,
+            caution: brand::caution(theme.is_dark()),
+            danger: theme.danger,
+            ready: brand::ready(theme.is_dark()),
+            track: theme.muted,
+        }
+    }
 }
 
 pub struct Swab {
     home: Option<PathBuf>,
     space: Option<Space>,
-    scan: Option<Scan>,
+    scan: Scan,
+    phase: Phase,
+    looking: Option<PathBuf>,
+    scanned_at: Option<SystemTime>,
+    running: HashSet<String>,
     expanded: HashSet<usize>,
-    busy: Option<Busy>,
-    /// What the last clean-up did.
+    /// Categories whose "what is this?" is open.
+    info: HashSet<usize>,
+    /// The item whose place on disk and "Show in Finder" are shown.
+    details: Option<(usize, usize)>,
+    /// The keyboard's row, outlined once the keyboard has been used.
+    cursor: usize,
+    keyboard: bool,
+    list: ListState,
+    /// What the list shows, rebuilt by [`Swab::rows_changed`].
+    rows: Vec<Row>,
+    apps: HashMap<String, Option<AppLook>>,
+    focus: FocusHandle,
+    confirming: bool,
+    /// What went wrong, and what to do about it.
     note: Option<SharedString>,
-    task: Option<Task<()>>,
-    expand: Option<String>,
-    /// Set by [`Startup::preview_confirmation`]: [`Swab::clean`] does nothing.
+    startup: Startup,
     preview_only: bool,
-    /// The confirmation waits for the scan, then opens once.
     confirm_when_scanned: bool,
+    task: Option<Task<()>>,
     _appearance: Option<Subscription>,
+}
+
+impl Focusable for Swab {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
 }
 
 impl Swab {
@@ -86,23 +288,43 @@ impl Swab {
     ) -> Self {
         let appearance = startup.follow_system.then(|| {
             cx.observe_window_appearance(window, |_, window, cx| {
-                Theme::sync_system_appearance(Some(window), cx)
+                Theme::sync_system_appearance(Some(window), cx);
+                brand::apply(cx);
             })
         });
+        let view = cx.entity().downgrade();
+        cx.set_global(Main {
+            view,
+            window: window.window_handle(),
+        });
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         let mut this = Self {
             home,
             space: disk::startup_disk().ok(),
-            scan: None,
+            scan: Scan::default(),
+            phase: Phase::Ready,
+            looking: None,
+            scanned_at: None,
+            running: HashSet::new(),
             expanded: HashSet::new(),
-            busy: None,
+            info: HashSet::new(),
+            details: None,
+            cursor: 0,
+            keyboard: false,
+            list: ListState::new(0, ListAlignment::Top, px(400.)),
+            rows: Vec::new(),
+            apps: HashMap::new(),
+            focus,
+            confirming: false,
             note: None,
-            task: None,
-            expand: startup.expand,
             preview_only: startup.preview_confirmation,
             confirm_when_scanned: startup.preview_confirmation,
+            startup,
+            task: None,
             _appearance: appearance,
         };
-        if startup.scan {
+        if this.startup.scan {
             this.start_scan(cx);
         }
         this
@@ -110,64 +332,343 @@ impl Swab {
 
     #[cfg(test)]
     pub fn with_scan(scan: Scan, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut this = Self::new(None, Startup::default(), window, cx);
-        this.scan = Some(scan);
+        let startup = Startup {
+            scan: false,
+            ..Startup::default()
+        };
+        let mut this = Self::new(None, startup, window, cx);
+        this.scan = scan;
+        this.scanned_at = Some(SystemTime::now());
+        this.rows_changed();
         this
     }
 
+    // ---- Scanning ----
+
     fn start_scan(&mut self, cx: &mut Context<Self>) {
         let Some(home) = self.home.clone() else {
-            self.note =
-                Some("Swab cannot tell where your home folder is (HOME is not set).".into());
+            self.note = Some(
+                "Swab can't tell where your home folder is. Quit Swab and open it again from Finder."
+                    .into(),
+            );
             return;
         };
-        self.busy = Some(Busy::Scanning);
-        self.note = None;
+        self.phase = Phase::Scanning;
+        self.scan = Scan::default();
+        self.expanded.clear();
+        self.info.clear();
+        self.details = None;
+        self.cursor = 0;
+        self.looking = None;
+        self.rows_changed();
+        let live = Arc::new(Mutex::new(Live::default()));
+        let running = self.startup.running.clone();
+        let slow = self.startup.demo_slow;
+        let shared = live.clone();
         let work = cx.background_spawn(async move {
-            (
-                swab_core::scan(catalog::for_this_platform(&home)),
-                disk::startup_disk().ok(),
-            )
+            let running = running.unwrap_or_else(apps::running);
+            lock(&shared).running = Some(running);
+            scan_with(catalog::for_this_platform(&home), THREADS, &|event| {
+                let looking = matches!(event, Event::Looking(_));
+                {
+                    let mut live = lock(&shared);
+                    match event {
+                        Event::Looking(path) => live.looking = Some(path.to_path_buf()),
+                        Event::Category(category) => live.arrived.push(category.clone()),
+                    }
+                }
+                if let (Some(slow), true) = (slow, looking) {
+                    std::thread::sleep(slow);
+                }
+            });
+            lock(&shared).finished = true;
+            disk::startup_disk().ok()
         });
         self.task = Some(cx.spawn(async move |this, cx| {
-            let (scan, space) = work.await;
-            timing("scan done");
-            this.update(cx, |this, cx| {
-                if let Some(id) = this.expand.take()
-                    && let Some(index) = scan.categories.iter().position(|c| c.rule.id == id)
-                {
-                    this.expanded.insert(index);
+            let mut work = Some(work);
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let finished = lock(&live).finished;
+                let space = if finished {
+                    match work.take() {
+                        Some(work) => work.await,
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                let alive = this.update(cx, |this, cx| {
+                    this.take_live(&live);
+                    if finished {
+                        this.space = space.or(this.space);
+                        this.scan_finished(cx);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() || finished {
+                    break;
                 }
-                this.scan = Some(scan);
-                this.space = space.or(this.space);
-                this.busy = None;
-                cx.notify();
-            })
-            .ok();
+            }
         }));
         cx.notify();
     }
 
+    /// Moves what the scanning threads found into the window.
+    fn take_live(&mut self, live: &Mutex<Live>) {
+        let mut live = lock(live);
+        if let Some(running) = live.running.take() {
+            self.running = running;
+        }
+        self.looking = live.looking.clone();
+        if live.arrived.is_empty() {
+            return;
+        }
+        let mut arrived = Scan {
+            categories: std::mem::take(&mut live.arrived),
+        };
+        drop(live);
+        arrived.mark_in_use(&self.running);
+        self.scan.categories.extend(arrived.categories);
+        self.rows_changed();
+    }
+
+    fn scan_finished(&mut self, cx: &mut Context<Self>) {
+        timing("scan done");
+        self.phase = Phase::Ready;
+        self.looking = None;
+        self.scanned_at = Some(SystemTime::now());
+        if let Some(id) = self.startup.expand.take()
+            && let Some(index) = self.scan.categories.iter().position(|c| c.rule.id == id)
+        {
+            self.expanded.insert(index);
+            self.rows_changed();
+        }
+        self.resolve_apps(cx);
+        if self.startup.demo_clean {
+            self.startup.demo_clean = false;
+            if self.home.as_deref().is_some_and(demo_home_allowed) {
+                self.clean(cx);
+            }
+        }
+    }
+
+    /// Asks macOS for the names and icons of the apps whose caches were found.
+    fn resolve_apps(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self
+            .scan
+            .categories
+            .iter()
+            .filter(|c| c.rule.per_app)
+            .flat_map(|c| c.items.iter())
+            .filter_map(|item| item.path.file_name()?.to_str().map(String::from))
+            .filter(|id| !self.apps.contains_key(id))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let work = cx.background_spawn(async move {
+            ids.into_iter()
+                .map(|id| (apps::resolve(&id), id))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = work.await;
+            this.update(cx, |this, cx| {
+                for (info, id) in found {
+                    let look = info.map(|info| AppLook {
+                        name: info.name,
+                        icon: info
+                            .icon
+                            .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png))),
+                    });
+                    this.apps.insert(id, look);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // ---- Ticks and rows ----
+
+    fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    fn build_rows(&self) -> Vec<Row> {
+        let mut rows = Vec::new();
+        for (index, category) in self.scan.categories.iter().enumerate() {
+            rows.push(Row::Category(index));
+            if self.expanded.contains(&index) {
+                rows.extend((0..category.items.len()).map(|item| Row::Item(index, item)));
+            }
+        }
+        rows
+    }
+
+    /// The rows changed in number or height: the list measures them again, where it was.
+    fn rows_changed(&mut self) {
+        let top = self.list.logical_scroll_top();
+        self.rows = self.build_rows();
+        let count = self.rows.len();
+        self.list.reset(count);
+        self.list.scroll_to(top);
+        self.cursor = self.cursor.min(count.saturating_sub(1));
+    }
+
+    /// An empty box ticks everything; a mixed or ticked one unticks everything.
+    fn click_category_tick(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(category) = self.scan.categories.get(index) {
+            let tick = category.ticked() == Some(false);
+            self.toggle_category(index, tick, cx);
+        }
+    }
+
+    fn toggle_category(&mut self, index: usize, selected: bool, cx: &mut Context<Self>) {
+        if let Some(category) = self.scan.categories.get_mut(index) {
+            category.set_all(selected);
+            cx.notify();
+        }
+    }
+
+    fn toggle_item(&mut self, index: usize, item: usize, selected: bool, cx: &mut Context<Self>) {
+        if let Some(item) = self
+            .scan
+            .categories
+            .get_mut(index)
+            .and_then(|category| category.items.get_mut(item))
+            .filter(|item| !item.in_use)
+        {
+            item.selected = selected;
+            cx.notify();
+        }
+    }
+
+    fn toggle_expanded(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.expanded.remove(&index) {
+            self.expanded.insert(index);
+        }
+        if self.details.is_some_and(|(category, _)| category == index) {
+            self.details = None;
+        }
+        self.rows_changed();
+        cx.notify();
+    }
+
+    fn toggle_info(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.info.remove(&index) {
+            self.info.insert(index);
+        }
+        self.rows_changed();
+        cx.notify();
+    }
+
+    fn toggle_details(&mut self, index: usize, item: usize, cx: &mut Context<Self>) {
+        self.details = if self.details == Some((index, item)) {
+            None
+        } else {
+            Some((index, item))
+        };
+        self.rows_changed();
+        cx.notify();
+    }
+
+    fn row_index(&self, row: Row) -> usize {
+        self.rows().iter().position(|r| *r == row).unwrap_or(0)
+    }
+
+    // ---- Keys ----
+
+    fn move_cursor(&mut self, by: isize, cx: &mut Context<Self>) {
+        let count = self.rows().len();
+        if count == 0 {
+            return;
+        }
+        self.keyboard = true;
+        self.cursor = self.cursor.saturating_add_signed(by).min(count - 1);
+        self.list.scroll_to_reveal_item(self.cursor);
+        cx.notify();
+    }
+
+    fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_cursor(1, cx);
+    }
+
+    fn previous(&mut self, _: &Previous, _: &mut Window, cx: &mut Context<Self>) {
+        self.move_cursor(-1, cx);
+    }
+
+    fn toggle(&mut self, _: &Toggle, _: &mut Window, cx: &mut Context<Self>) {
+        self.keyboard = true;
+        match self.rows().get(self.cursor).copied() {
+            Some(Row::Category(index)) => self.click_category_tick(index, cx),
+            Some(Row::Item(index, item)) => {
+                let selected = self.scan.categories[index].items[item].selected;
+                self.toggle_item(index, item, !selected, cx);
+            }
+            None => {}
+        }
+    }
+
+    fn expand(&mut self, _: &Expand, _: &mut Window, cx: &mut Context<Self>) {
+        self.keyboard = true;
+        match self.rows().get(self.cursor).copied() {
+            Some(Row::Category(index)) => self.toggle_expanded(index, cx),
+            Some(Row::Item(index, item)) => self.toggle_details(index, item, cx),
+            None => {}
+        }
+    }
+
+    fn collapse(&mut self, _: &Collapse, _: &mut Window, cx: &mut Context<Self>) {
+        self.keyboard = true;
+        let index = match self.rows().get(self.cursor).copied() {
+            Some(Row::Category(index)) | Some(Row::Item(index, _)) => index,
+            None => return,
+        };
+        if self.expanded.contains(&index) {
+            self.toggle_expanded(index, cx);
+        }
+        self.cursor = self.row_index(Row::Category(index));
+        self.list.scroll_to_reveal_item(self.cursor);
+        cx.notify();
+    }
+
+    fn rescan(&mut self, _: &Rescan, _: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.phase, Phase::Ready | Phase::Done(_)) {
+            self.start_scan(cx);
+        }
+    }
+
+    // ---- Cleaning ----
+
     fn confirm_clean(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(scan) = &self.scan else { return };
+        if !matches!(self.phase, Phase::Ready) || self.scan.selected_count() == 0 {
+            return;
+        }
         let (mut deleted, mut trashed) = (0, 0);
-        for (rule, _) in scan.selected() {
+        for (rule, _) in self.scan.selected() {
             match rule.action {
                 Action::Delete => deleted += 1,
                 Action::Trash => trashed += 1,
             }
         }
-        let total = format::bytes(scan.selected_size());
+        let total = format::bytes(self.scan.selected_size());
         let description = cleanup_summary(deleted, trashed);
         let this = cx.entity().downgrade();
+        self.confirming = true;
         // Cancel is the default: Return and Escape both close the dialog and clean nothing. Only a
-        // click on "Clean Up" cleans.
+        // click on "Clean Up", or ⌘⌫, cleans.
         window.open_alert_dialog(cx, move |alert, _, _| {
             let this = this.clone();
+            let cancelled = this.clone();
             alert
                 .title(SharedString::from(format!("Clean up {total}?")))
                 .description(SharedString::from(description.clone()))
                 .on_ok(|_, _, _| true)
+                .on_close(move |_, _, cx| {
+                    cancelled.update(cx, |this, _| this.confirming = false).ok();
+                })
                 .footer(
                     h_flex()
                         .w_full()
@@ -176,12 +677,16 @@ impl Swab {
                         .child(
                             div().debug_selector(|| "confirm-clean".into()).child(
                                 Button::new("confirm-clean")
-                                    .label("Clean Up")
+                                    .label("Clean Up  ⌘⌫")
                                     .with_variant(ButtonVariant::Danger)
                                     .outline()
                                     .on_click(move |_, window, cx| {
                                         window.close_dialog(cx);
-                                        this.update(cx, |this, cx| this.clean(cx)).ok();
+                                        this.update(cx, |this, cx| {
+                                            this.confirming = false;
+                                            this.clean(cx)
+                                        })
+                                        .ok();
                                     }),
                             ),
                         )
@@ -202,303 +707,449 @@ impl Swab {
             cx.notify();
             return;
         }
-        let Some(scan) = self.scan.clone() else {
+        if !matches!(self.phase, Phase::Ready) || self.scan.selected_count() == 0 {
             return;
-        };
-        self.busy = Some(Busy::Cleaning);
-        let work = cx.background_spawn(async move { swab_core::clean(&scan) });
-        self.task = Some(cx.spawn(async move |this, cx| {
-            let outcome = work.await;
-            this.update(cx, |this, cx| {
-                let mut note = format!("Freed {}.", format::bytes(outcome.freed));
-                if !outcome.failures.is_empty() {
-                    note.push_str(&format!(
-                        " {} could not be removed (in use or protected) and were left as they were.",
-                        plural(outcome.failures.len(), "item")
-                    ));
+        }
+        let scan = self.scan.clone();
+        let cleaning = Arc::new(Cleaning {
+            stop: AtomicBool::new(false),
+            total_bytes: scan.selected_size(),
+            state: Mutex::default(),
+        });
+        self.phase = Phase::Cleaning(cleaning.clone());
+        self.note = None;
+        let free_before = disk::startup_disk().ok().map(|space| space.free);
+        let slow = self.startup.demo_slow;
+        let shared = cleaning.clone();
+        cx.background_spawn(async move {
+            let mut report_progress = |progress: CleanProgress| {
+                {
+                    let mut state = lock(&shared.state);
+                    state.done = progress.done;
+                    state.total = progress.total;
+                    state.freed = progress.freed;
+                    state.path = Some(progress.path.to_path_buf());
                 }
-                this.expanded.clear();
-                // The rescan clears the note: it is set after.
-                this.start_scan(cx);
-                this.note = Some(note.into());
-            })
-            .ok();
+                if let Some(slow) = slow {
+                    std::thread::sleep(slow);
+                }
+            };
+            let outcome = clean_with(&scan, &system_trash, &shared.stop, &mut report_progress);
+            let report = Report {
+                deleted_bytes: outcome.freed - outcome.trashed_bytes,
+                trashed: outcome.trashed,
+                trashed_bytes: outcome.trashed_bytes,
+                failures: outcome
+                    .failures
+                    .iter()
+                    .map(|failure| (apps::readable_name(&failure.path), plain_why(failure.kind)))
+                    .collect(),
+                stopped: outcome.stopped,
+                free_before,
+                free_after: disk::startup_disk().ok().map(|space| space.free),
+            };
+            lock(&shared.state).report = Some(report);
+        })
+        .detach();
+        self.task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let report = lock(&cleaning.state).report.clone();
+                let finished = report.is_some();
+                let alive = this.update(cx, |this, cx| {
+                    if let Some(report) = report {
+                        this.space = disk::startup_disk().ok().or(this.space);
+                        this.phase = Phase::Done(report);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() || finished {
+                    break;
+                }
+            }
         }));
         cx.notify();
     }
 
+    fn stop_cleaning(&mut self, cx: &mut Context<Self>) {
+        if let Phase::Cleaning(cleaning) = &self.phase {
+            cleaning.stop.store(true, Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    // ---- Full Disk Access ----
+
     fn open_full_disk_access(&mut self, cx: &mut Context<Self>) {
-        if let Err(error) = std::process::Command::new("open")
+        if std::process::Command::new("open")
             .arg(FULL_DISK_ACCESS)
             .spawn()
+            .is_err()
         {
-            self.note = Some(format!("System Settings did not open: {error}.").into());
+            self.note = Some(
+                "System Settings didn't open. Open it from the Apple menu, then Privacy & Security › Full Disk Access."
+                    .into(),
+            );
             cx.notify();
         }
     }
 
-    /// An empty box ticks everything; a mixed or ticked one unticks everything.
-    fn click_category_tick(&mut self, index: usize, cx: &mut Context<Self>) {
-        let ticked = self
-            .scan
-            .as_ref()
-            .and_then(|scan| scan.categories.get(index))
-            .map(Category::ticked);
-        if let Some(state) = ticked {
-            self.toggle_category(index, state == Some(false), cx);
-        }
-    }
-
-    fn toggle_category(&mut self, index: usize, selected: bool, cx: &mut Context<Self>) {
-        if let Some(category) = self
-            .scan
-            .as_mut()
-            .and_then(|scan| scan.categories.get_mut(index))
-        {
-            category.set_all(selected);
-            cx.notify();
-        }
-    }
-
-    fn toggle_item(&mut self, index: usize, item: usize, selected: bool, cx: &mut Context<Self>) {
-        if let Some(item) = self
-            .scan
-            .as_mut()
-            .and_then(|scan| scan.categories.get_mut(index))
-            .and_then(|category| category.items.get_mut(item))
-        {
-            item.selected = selected;
-            cx.notify();
-        }
-    }
-
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (title, detail, used) = match self.space {
-            Some(space) => (
-                format!("{} free", format::bytes(space.free)),
-                format!(
-                    "{} used of {}",
-                    format::bytes(space.used()),
-                    format::bytes(space.total)
-                ),
-                space.used() as f32 / space.total.max(1) as f32 * 100.,
-            ),
-            None => (
-                "Startup disk".into(),
-                "Its size could not be read.".into(),
-                0.,
-            ),
+    /// Opens Swab again and quits this one, so macOS applies the new access.
+    fn relaunch(&mut self, cx: &mut Context<Self>) {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
         };
-        let scan_label = match (self.busy, &self.scan) {
-            (Some(Busy::Scanning), _) => "Scanning…",
-            (_, Some(_)) => "Scan Again",
-            (_, None) => "Scan",
+        let app = exe
+            .ancestors()
+            .find(|path| path.extension().is_some_and(|e| e == "app"));
+        let started = match app {
+            Some(app) => std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("sleep 1; open -n \"$0\"")
+                .arg(app)
+                .spawn(),
+            None => std::process::Command::new(&exe).spawn(),
+        };
+        match started {
+            Ok(_) => cx.quit(),
+            Err(_) => {
+                self.note =
+                    Some("Swab couldn't reopen itself. Quit it, then open it again.".into());
+                cx.notify();
+            }
+        }
+    }
+
+    // ---- Drawing ----
+
+    fn item_name(&self, category: &Category, item: &Item) -> String {
+        if let Some(label) = item.label {
+            return label.to_string();
+        }
+        if category.rule.per_app
+            && let Some(Some(look)) = self.app_look(item)
+        {
+            return look.name.clone();
+        }
+        apps::readable_name(&item.path)
+    }
+
+    fn app_look(&self, item: &Item) -> Option<&Option<AppLook>> {
+        let id = item.path.file_name()?.to_str()?;
+        self.apps.get(id)
+    }
+
+    fn header(&self, colors: Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let scanning = matches!(self.phase, Phase::Scanning);
+        let ready = self.scan.selected_size();
+        let free_text = self
+            .space
+            .map_or("—".to_string(), |space| format::bytes(space.free));
+        let ready_text = if scanning && ready == 0 {
+            "…".to_string()
+        } else {
+            format::bytes(ready)
         };
         v_flex()
             .gap_3()
-            .p_5()
-            .border_b_1()
-            .border_color(theme.border)
+            .px_4()
+            .pt_3()
+            .pb_4()
             .child(
                 h_flex()
                     .justify_between()
                     .items_end()
                     .child(
-                        v_flex()
+                        h_flex()
+                            .items_end()
                             .gap_1()
-                            .child(div().text_2xl().font_semibold().child(title))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(detail),
-                            ),
+                            .child(div().text_3xl().font_bold().child(free_text))
+                            .child(div().pb_1().text_color(colors.muted).child("free")),
                     )
                     .child(
-                        Button::new("scan")
-                            .label(scan_label)
-                            .when(self.scan.is_none(), |button| button.primary())
-                            .loading(self.busy == Some(Busy::Scanning))
-                            .disabled(self.busy.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
+                        h_flex()
+                            .id("ready-total")
+                            .items_end()
+                            .gap_1()
+                            .text_color(colors.ready)
+                            .child(div().text_xl().font_semibold().child(ready_text))
+                            .child(div().pb_0p5().child("ready")),
                     ),
             )
-            .child(
-                Progress::new("disk")
-                    .value(used)
-                    .accessibility_label("Startup disk used"),
-            )
-            .when_some(self.note.clone(), |this, note| {
-                this.child(div().text_sm().child(note))
-            })
+            .child(disk_bar(self.space, ready, colors))
+            .child(self.sentence(colors))
+            .child(self.primary_button(cx))
     }
 
-    fn body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let Some(scan) = &self.scan else {
-            let text = if self.busy == Some(Busy::Scanning) {
-                "Looking through caches, logs and build data. Nothing is changed while Swab looks."
-            } else {
-                "Scan to see what can go. Nothing is removed until you choose it and confirm."
-            };
-            return div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_8()
-                .text_color(theme.muted_foreground)
-                .child(text)
-                .into_any_element();
+    /// One sentence with the answer: how much, mostly from where, and what is free after.
+    fn sentence(&self, colors: Colors) -> impl IntoElement + use<> {
+        let mut words: Vec<AnyElement> = Vec::new();
+        let say = |words: &mut Vec<AnyElement>, text: &str, strong: bool| {
+            for word in text.split(' ').filter(|w| !w.is_empty()) {
+                words.push(
+                    div()
+                        .when(strong, |d| d.font_semibold().text_color(colors.fg))
+                        .child(word.to_string())
+                        .into_any_element(),
+                );
+            }
         };
-        if scan.categories.is_empty() {
-            return div()
-                .flex_1()
-                .p_8()
-                .text_color(theme.muted_foreground)
-                .child("Nothing to clean up.")
-                .into_any_element();
+        if let Phase::Scanning = self.phase {
+            say(&mut words, "Looking for space you can free…", false);
+            let place = self
+                .looking
+                .as_deref()
+                .map(|path| shown_path(path, self.home.as_deref()))
+                .unwrap_or_default();
+            return v_flex()
+                .gap_0p5()
+                .text_sm()
+                .text_color(colors.muted)
+                .child(h_flex().flex_wrap().gap_x_1().children(words))
+                .child(
+                    div()
+                        .text_xs()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(place),
+                );
         }
-        let now = SystemTime::now();
-        let home = self.home.clone();
-        let mut list = v_flex().id("categories").flex_1().overflow_y_scroll();
-        for (index, category) in scan.categories.iter().enumerate() {
-            list = list.child(self.category_row(index, category, cx));
-            if self.expanded.contains(&index) {
-                for (item_index, item) in category.items.iter().enumerate().take(MAX_ROWS) {
-                    let theme = cx.theme();
-                    list = list.child(
-                        h_flex()
-                            .id(("item", index * 100_000 + item_index))
-                            .gap_3()
-                            .pl(px(52.))
-                            .pr_5()
-                            .py_1()
-                            .text_sm()
-                            .child(
-                                Checkbox::new(("item-tick", index * 100_000 + item_index))
-                                    .checked(item.selected)
-                                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                        this.toggle_item(index, item_index, *checked, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(shown_path(&item.path, home.as_deref())),
-                            )
-                            .when(item.manual, |row| {
-                                row.child(badge(
-                                    "Reinstalled by hand if removed",
-                                    theme.warning,
-                                    theme.foreground,
-                                ))
-                            })
-                            .child(
-                                div().w(px(110.)).text_color(theme.muted_foreground).child(
-                                    item.modified
-                                        .map(|t| format::age(t, now))
-                                        .unwrap_or_default(),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .w(px(80.))
-                                    .text_right()
-                                    .child(format::bytes(item.size)),
-                            ),
-                    );
-                }
-                if category.items.len() > MAX_ROWS {
-                    list = list.child(
-                        div()
-                            .pl(px(52.))
-                            .py_1()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("and {} more", category.items.len() - MAX_ROWS)),
-                    );
-                }
+        let ready = self.scan.selected_size();
+        if self.scan.categories.is_empty() {
+            say(
+                &mut words,
+                "Nothing to clean up right now: your Mac is tidy.",
+                false,
+            );
+        } else if ready == 0 {
+            say(
+                &mut words,
+                "Nothing is ticked. Tick what you want to remove below.",
+                false,
+            );
+        } else {
+            let safe = self
+                .scan
+                .selected()
+                .all(|(rule, _)| rule.safety == Safety::Safe);
+            say(&mut words, "Swab can free", false);
+            say(&mut words, &format::bytes(ready), true);
+            say(
+                &mut words,
+                if safe {
+                    "safely, mostly from"
+                } else {
+                    "mostly from"
+                },
+                false,
+            );
+            // The two or three categories that weigh most in what is ticked.
+            let mut heavy: Vec<&Category> = self
+                .scan
+                .categories
+                .iter()
+                .filter(|c| c.selected_size() > 0)
+                .collect();
+            heavy.sort_by_key(|c| std::cmp::Reverse(c.selected_size()));
+            heavy.truncate(3);
+            let count = heavy.len();
+            for (i, category) in heavy.into_iter().enumerate() {
+                let (icon, colour) = brand::category_icon(category.rule.id);
+                let after = match count - i {
+                    1 => ".",
+                    2 => " and",
+                    _ => ",",
+                };
+                words.push(
+                    h_flex()
+                        .gap_1()
+                        .child(tile(icon, colour, 16.))
+                        .child(
+                            div()
+                                .font_semibold()
+                                .text_color(colors.fg)
+                                .child(format!("{}{after}", category.rule.name)),
+                        )
+                        .into_any_element(),
+                );
+            }
+            if let Some(space) = self.space {
+                say(&mut words, "You'll then have", false);
+                say(&mut words, &format::bytes(space.free + ready), true);
+                say(&mut words, "free.", false);
             }
         }
-        list.into_any_element()
+        v_flex().text_sm().text_color(colors.muted).child(
+            h_flex()
+                .id("sentence")
+                .flex_wrap()
+                .items_center()
+                .gap_x_1()
+                .gap_y_0p5()
+                .children(words),
+        )
     }
 
-    fn category_row(
-        &self,
-        index: usize,
-        category: &Category,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let theme = cx.theme();
-        let expanded = self.expanded.contains(&index);
-        let safety = match category.rule.safety {
-            Safety::Safe => badge("Safe", theme.success, theme.foreground),
-            Safety::Review => badge("Review", theme.warning, theme.foreground),
+    fn primary_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let ready = self.scan.selected_size();
+        let scanning = matches!(self.phase, Phase::Scanning);
+        let label = if scanning {
+            "Scanning…".to_string()
+        } else if ready == 0 {
+            "Nothing to clean".to_string()
+        } else {
+            format!("Clean Up {}  ⌘⌫", format::bytes(ready))
         };
-        let skipped = (!category.skipped.is_empty()).then(|| {
-            let count = category.skipped.len();
+        Button::new("clean")
+            .primary()
+            .w_full()
+            .label(label)
+            .loading(scanning)
+            .disabled(ready == 0 || !matches!(self.phase, Phase::Ready))
+            .on_click(cx.listener(|this, _, window, cx| this.confirm_clean(window, cx)))
+    }
+
+    /// One banner for every folder macOS keeps from Swab.
+    fn access_banner(
+        &self,
+        colors: Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if !matches!(self.phase, Phase::Ready) {
+            return None;
+        }
+        let hidden = self.scan.skipped().count();
+        if hidden == 0 {
+            return None;
+        }
+        let trash = self
+            .scan
+            .categories
+            .iter()
+            .any(|c| c.rule.id == "trash" && !c.skipped.is_empty());
+        let what = if trash {
+            format!(
+                "Swab can't see {} yet, including the Trash.",
+                plural(hidden, "place")
+            )
+        } else {
+            format!("Swab can't see {} yet.", plural(hidden, "place"))
+        };
+        Some(
             v_flex()
-                .gap_1()
-                .items_start()
-                .text_xs()
+                .id("access-banner")
+                .debug_selector(|| "access-banner".into())
+                .mx_3()
+                .mb_2()
+                .p_3()
+                .gap_2()
+                .rounded_lg()
+                .bg(colors.warning.opacity(0.10))
+                .border_1()
+                .border_color(colors.warning.opacity(0.35))
+                .text_sm()
                 .child(
                     h_flex()
                         .gap_2()
                         .items_start()
                         .child(
                             Icon::new(IconName::TriangleAlert)
-                                .xsmall()
+                                .small()
                                 .flex_none()
-                                .text_color(theme.warning),
+                                .text_color(colors.warning),
                         )
-                        .child(div().flex_1().min_w_0().child(format!(
-                            "{} could not be read and {} skipped. Give Swab Full Disk Access, then quit and reopen it.",
-                            plural(count, "folder"),
-                            if count == 1 { "was" } else { "were" }
-                        ))),
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(div().font_medium().child(what))
+                                .child(div().text_xs().text_color(colors.muted).child(
+                                    "macOS keeps some folders private. In System Settings, open Privacy & Security › Full Disk Access, turn on Swab, then relaunch it.",
+                                )),
+                        ),
                 )
                 .child(
-                    Button::new(("full-disk-access", index))
-                        .xsmall()
-                        .outline()
-                        .label("Open Privacy Settings")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.open_full_disk_access(cx);
-                        })),
-                )
-        });
-        h_flex()
+                    h_flex()
+                        .gap_2()
+                        .pl_6()
+                        .child(
+                            Button::new("open-settings")
+                                .xsmall()
+                                .outline()
+                                .label("Open Settings")
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.open_full_disk_access(cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("relaunch")
+                                .xsmall()
+                                .ghost()
+                                .label("Relaunch Swab")
+                                .on_click(cx.listener(|this, _, _, cx| this.relaunch(cx))),
+                        ),
+                ),
+        )
+    }
+
+    fn render_row(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let colors = Colors::of(cx);
+        let focused = self.keyboard && self.cursor == ix;
+        match self.rows().get(ix).copied() {
+            Some(Row::Category(index)) => self
+                .category_row(index, focused, colors, cx)
+                .into_any_element(),
+            Some(Row::Item(index, item)) => self
+                .item_row(index, item, focused, colors, cx)
+                .into_any_element(),
+            None => div().into_any_element(),
+        }
+    }
+
+    fn category_row(
+        &self,
+        index: usize,
+        focused: bool,
+        colors: Colors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let category = &self.scan.categories[index];
+        let (icon, colour) = brand::category_icon(category.rule.id);
+        let expanded = self.expanded.contains(&index);
+        let largest = self
+            .scan
+            .categories
+            .iter()
+            .map(Category::size)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let hidden_only = category.items.is_empty() && !category.skipped.is_empty();
+        let facts = category_facts(category, hidden_only);
+        let group: SharedString = format!("category-{index}").into();
+        let info_open = self.info.contains(&index);
+        let row = h_flex()
             .id(("category", index))
-            .gap_3()
-            .px_5()
-            .py_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .items_start()
+            .group(group.clone())
+            .mx_2()
+            .px_2()
+            .py_1p5()
+            .gap_2p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(if focused {
+                colors.primary.opacity(0.5)
+            } else {
+                gpui_kit::transparent_black()
+            })
             .cursor_pointer()
-            .hover(|style| style.bg(theme.muted))
+            .hover(|style| style.bg(colors.hover))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.expanded.remove(&index) {
-                    this.expanded.insert(index);
-                }
-                cx.notify();
+                this.cursor = this.row_index(Row::Category(index));
+                this.toggle_expanded(index, cx)
             }))
-            .child(
-                Icon::new(if expanded {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .small()
-                .text_color(theme.muted_foreground)
-                .mt(px(3.)),
-            )
             .child(
                 tick_box(index, category.ticked(), category.items.is_empty(), cx).on_click(
                     cx.listener(move |this, _, _, cx| {
@@ -507,72 +1158,296 @@ impl Swab {
                     }),
                 ),
             )
+            .child(tile(icon, colour, 28.))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_1()
                     .child(
                         h_flex()
-                            .gap_2()
-                            .child(div().font_medium().child(category.rule.name))
-                            .child(safety)
-                            .when(category.rule.action == Action::Trash, |row| {
-                                row.child(Tag::secondary().small().child("To Trash"))
-                            }),
+                            .gap_1()
+                            .child(
+                                div()
+                                    .font_medium()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(category.rule.name),
+                            )
+                            .child(
+                                div()
+                                    .id(("info", index))
+                                    .debug_selector(move || format!("info-{index}"))
+                                    .opacity(if info_open || focused { 1. } else { 0. })
+                                    .group_hover(group, |style| style.opacity(1.))
+                                    .text_color(colors.muted)
+                                    .child(Icon::new(IconName::Info).xsmall())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_info(index, cx)
+                                    })),
+                            ),
                     )
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(category.rule.description),
-                    )
-                    .children(skipped),
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(facts),
+                    ),
             )
             .child(
                 v_flex()
                     .flex_none()
                     .items_end()
-                    .child(div().font_medium().child(format::bytes(category.size())))
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(
-                        match category.ticked() {
-                            None => format!(
-                                "{} of {} ticked",
-                                category.items.iter().filter(|item| item.selected).count(),
-                                category.items.len()
+                    .gap_1()
+                    .child(div().text_sm().font_medium().child(if hidden_only {
+                        "—".to_string()
+                    } else {
+                        format::bytes(category.size())
+                    }))
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .h(px(3.))
+                            .rounded_full()
+                            .bg(colors.track)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(colour)
+                                    .w(relative(category.size() as f32 / largest as f32)),
                             ),
-                            _ => plural(category.items.len(), "item"),
-                        },
-                    )),
+                    ),
+            )
+            .child(
+                Icon::new(if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .xsmall()
+                .text_color(colors.muted),
+            );
+        let details = info_open.then(|| {
+            v_flex()
+                .debug_selector(move || format!("info-text-{index}"))
+                .ml(px(84.))
+                .mr_4()
+                .mb_1()
+                .gap_1()
+                .text_xs()
+                .text_color(colors.muted)
+                .child(div().text_color(colors.fg).child(category.rule.description))
+                .child(category.rule.details)
+        });
+        let id = ElementId::NamedInteger("category-in".into(), index as u64);
+        v_flex()
+            .w_full()
+            .child(row)
+            .children(details)
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(220)),
+                |row, delta| row.opacity(delta),
             )
     }
 
-    fn footer(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _ = window;
-        let theme = cx.theme();
-        let (count, size) = self
-            .scan
-            .as_ref()
-            .map_or((0, 0), |scan| (scan.selected_count(), scan.selected_size()));
+    fn item_row(
+        &self,
+        index: usize,
+        item_index: usize,
+        focused: bool,
+        colors: Colors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let category = &self.scan.categories[index];
+        let item = &category.items[item_index];
+        let name = self.item_name(category, item);
+        let (glyph, colour) = brand::category_icon(category.rule.id);
+        let icon = match self
+            .app_look(item)
+            .and_then(|look| look.as_ref()?.icon.clone())
+        {
+            Some(icon) => img(icon).size(px(20.)).flex_none().into_any_element(),
+            None => tile(glyph, colour, 20.).into_any_element(),
+        };
+        let used = item
+            .modified
+            .map(|modified| format!("used {}", format::age(modified, SystemTime::now())))
+            .unwrap_or_default();
+        let status = if item.in_use {
+            Some(format!("{name} is open: quit it to clean this"))
+        } else if item.manual {
+            Some("reinstalled by hand if removed".to_string())
+        } else {
+            None
+        };
+        let key = index * 100_000 + item_index;
+        let open = self.details == Some((index, item_index));
+        let path = item.path.clone();
+        let shown = shown_path(&item.path, self.home.as_deref());
+        v_flex()
+            .w_full()
+            .child(
+                h_flex()
+                    .id(("item", key))
+                    .ml(px(40.))
+                    .mr_2()
+                    .px_2()
+                    .py_1()
+                    .gap_2p5()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(if focused {
+                        colors.primary.opacity(0.5)
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .text_sm()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.hover))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.cursor = this.row_index(Row::Item(index, item_index));
+                        this.toggle_details(index, item_index, cx)
+                    }))
+                    .child(
+                        Checkbox::new(("item-tick", key))
+                            .checked(item.selected)
+                            .disabled(item.in_use)
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_item(index, item_index, *checked, cx)
+                            })),
+                    )
+                    .child(icon)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(name),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .child(used)
+                                    .when_some(status, |row, text| {
+                                        row.child(
+                                            div()
+                                                .debug_selector(move || format!("status-{key}"))
+                                                .text_color(colors.caution)
+                                                .overflow_hidden()
+                                                .text_ellipsis()
+                                                .whitespace_nowrap()
+                                                .child(format!("· {text}")),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .child(div().flex_none().text_sm().child(format::bytes(item.size))),
+            )
+            .when(open, |this| {
+                this.child(
+                    h_flex()
+                        .ml(px(98.))
+                        .mr_4()
+                        .mb_1()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(colors.muted)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(shown),
+                        )
+                        .child(
+                            Button::new(("finder", key))
+                                .xsmall()
+                                .ghost()
+                                .label("Show in Finder")
+                                .on_click(move |_, _, _| {
+                                    std::process::Command::new("open")
+                                        .arg("-R")
+                                        .arg(&path)
+                                        .spawn()
+                                        .ok();
+                                }),
+                        ),
+                )
+            })
+    }
+
+    fn body(&mut self, colors: Colors, cx: &mut Context<Self>) -> AnyElement {
+        match &self.phase {
+            Phase::Cleaning(cleaning) => {
+                return cleaning_screen(cleaning, colors, self.home.as_deref(), cx)
+                    .into_any_element();
+            }
+            Phase::Done(report) => return result_screen(report, colors, cx).into_any_element(),
+            Phase::Scanning | Phase::Ready => {}
+        }
+        if self.scan.categories.is_empty() && matches!(self.phase, Phase::Ready) {
+            return div()
+                .flex_1()
+                .p_6()
+                .text_sm()
+                .text_color(colors.muted)
+                .child(
+                    "Nothing found to clean. Scan again later, after using your Mac for a while.",
+                )
+                .into_any_element();
+        }
+        list(
+            self.list.clone(),
+            cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx)),
+        )
+        .flex_1()
+        .w_full()
+        .py_1()
+        .into_any_element()
+    }
+
+    fn footer(&self, colors: Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let status = match (&self.phase, self.scanned_at) {
+            (Phase::Scanning, _) => "Checking…".to_string(),
+            (_, Some(at)) => format!("Checked {}", format::age(at, SystemTime::now())),
+            _ => String::new(),
+        };
         h_flex()
             .justify_between()
-            .px_5()
-            .py_3()
+            .px_4()
+            .py_1p5()
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(colors.border)
+            .text_xs()
+            .text_color(colors.muted)
+            .child(status)
             .child(
-                div()
-                    .id("selected-total")
-                    .text_sm()
-                    .child(selected_text(count, size)),
-            )
-            .child(
-                Button::new("clean")
-                    .primary()
-                    .label("Clean Up…")
-                    .loading(self.busy == Some(Busy::Cleaning))
-                    .disabled(count == 0 || self.busy.is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.confirm_clean(window, cx))),
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("rescan")
+                            .xsmall()
+                            .ghost()
+                            .label("Scan Again")
+                            .disabled(!matches!(self.phase, Phase::Ready | Phase::Done(_)))
+                            .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
+                    )
+                    .child(keycap("⌘R", colors)),
             )
     }
 }
@@ -580,23 +1455,340 @@ impl Swab {
 impl Render for Swab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         timing("first frame");
-        if self.confirm_when_scanned && self.scan.is_some() && self.busy.is_none() {
+        if self.confirm_when_scanned
+            && matches!(self.phase, Phase::Ready)
+            && self.scanned_at.is_some()
+        {
             self.confirm_when_scanned = false;
             let this = cx.entity();
             window.defer(cx, move |window, cx| {
                 this.update(cx, |this, cx| this.confirm_clean(window, cx))
             });
         }
-        let theme = cx.theme();
+        let colors = Colors::of(cx);
+        let header = self.header(colors, cx);
+        let banner = self.access_banner(colors, cx);
+        let body = self.body(colors, cx);
+        let footer = self.footer(colors, cx);
         v_flex()
+            .id("swab")
+            .track_focus(&self.focus)
+            .key_context(CONTEXT)
+            .on_action(cx.listener(Self::next))
+            .on_action(cx.listener(Self::previous))
+            .on_action(cx.listener(Self::toggle))
+            .on_action(cx.listener(Self::expand))
+            .on_action(cx.listener(Self::collapse))
+            .on_action(cx.listener(Self::rescan))
             .size_full()
-            .bg(theme.background)
-            .text_color(theme.foreground)
+            .bg(colors.surface)
+            .text_color(colors.fg)
             .child(TitleBar::new().child(div().text_sm().font_medium().child("Swab")))
-            .child(self.header(cx))
-            .child(self.body(cx))
-            .child(self.footer(window, cx))
+            .child(header)
+            .children(banner)
+            .when_some(self.note.clone(), |this, note| {
+                this.child(
+                    div()
+                        .mx_4()
+                        .mb_2()
+                        .text_xs()
+                        .text_color(colors.danger)
+                        .child(note),
+                )
+            })
+            .child(div().mx_4().border_t_1().border_color(colors.border))
+            .child(body)
+            .child(footer)
     }
+}
+
+/// "65 items · used 17 min ago", or what stands out about the category.
+fn category_facts(category: &Category, hidden_only: bool) -> String {
+    if hidden_only {
+        return "needs Full Disk Access".into();
+    }
+    let mut facts = Vec::new();
+    match category.ticked() {
+        None => {
+            let ticked = category.items.iter().filter(|i| i.selected).count();
+            let tickable = category.items.iter().filter(|i| !i.in_use).count();
+            facts.push(format!("{ticked} of {tickable} ticked"));
+        }
+        _ => facts.push(plural(category.items.len(), "item")),
+    }
+    if let Some(modified) = category.modified() {
+        facts.push(format!("used {}", format::age(modified, SystemTime::now())));
+    }
+    if category.rule.action == Action::Trash {
+        facts.push("to Trash".into());
+    }
+    facts.join(" · ")
+}
+
+/// The disk in three parts: used, ready to free (what is ticked), free.
+fn disk_bar(space: Option<Space>, ready: u64, colors: Colors) -> impl IntoElement {
+    let (used, free, total) = space.map_or((0, 0, 1), |s| (s.used(), s.free, s.total.max(1)));
+    let ready = ready.min(used);
+    let part = |bytes: u64| relative(bytes as f32 / total as f32);
+    let (teal, blue) = brand::gradient_ends();
+    let legend = |colour: Hsla, label: &str, bytes: u64| {
+        h_flex()
+            .gap_1()
+            .child(
+                div()
+                    .size(px(7.))
+                    .rounded_full()
+                    .bg(colour)
+                    .border_1()
+                    .border_color(colors.muted.opacity(0.35)),
+            )
+            .child(format!("{label} {}", format::bytes(bytes)))
+    };
+    v_flex()
+        .gap_1p5()
+        .child(
+            h_flex()
+                .id("disk-bar")
+                .h(px(8.))
+                .w_full()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_l_full()
+                        .bg(colors.muted.opacity(0.55))
+                        .w(part(used - ready)),
+                )
+                .when(ready > 0, |bar| {
+                    bar.child(
+                        div()
+                            .h_full()
+                            .bg(gpui_kit::linear_gradient(
+                                90.,
+                                gpui_kit::linear_color_stop(teal, 0.),
+                                gpui_kit::linear_color_stop(blue, 1.),
+                            ))
+                            .w(part(ready))
+                            .min_w(px(4.)),
+                    )
+                })
+                .child(div().h_full().flex_1().rounded_r_full().bg(colors.track)),
+        )
+        .child(
+            h_flex()
+                .gap_3()
+                .text_xs()
+                .text_color(colors.muted)
+                .child(legend(colors.muted.opacity(0.55), "Used", used - ready))
+                .child(legend(colors.ready, "Ready", ready))
+                .child(legend(colors.track, "Free", free)),
+        )
+}
+
+fn cleaning_screen(
+    cleaning: &Cleaning,
+    colors: Colors,
+    home: Option<&Path>,
+    cx: &mut Context<Swab>,
+) -> impl IntoElement + use<> {
+    let state = lock(&cleaning.state);
+    let stopping = cleaning.stop.load(Ordering::Relaxed);
+    let share = if cleaning.total_bytes == 0 {
+        0.
+    } else {
+        state.freed as f32 / cleaning.total_bytes as f32 * 100.
+    };
+    let what = state
+        .path
+        .as_deref()
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(|path| format!("Removing {}", shown_path(path, home)))
+        .unwrap_or_else(|| "Starting…".into());
+    v_flex()
+        .id("cleaning")
+        .debug_selector(|| "cleaning".into())
+        .flex_1()
+        .p_5()
+        .gap_3()
+        .child(div().text_lg().font_semibold().child(if stopping {
+            "Stopping…"
+        } else {
+            "Cleaning up…"
+        }))
+        .child(
+            Progress::new("clean-progress")
+                .value(share)
+                .accessibility_label("Clean-up progress"),
+        )
+        .child(
+            h_flex()
+                .justify_between()
+                .text_sm()
+                .child(format!(
+                    "{} of {} freed",
+                    format::bytes(state.freed),
+                    format::bytes(cleaning.total_bytes)
+                ))
+                .child(
+                    div()
+                        .text_color(colors.muted)
+                        .child(format!("{} of {} items", state.done, state.total)),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(colors.muted)
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(what),
+        )
+        .child(
+            div().child(
+                Button::new("stop")
+                    .outline()
+                    .label("Stop")
+                    .disabled(stopping)
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_cleaning(cx))),
+            ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(colors.muted)
+                .child("Stop leaves everything not yet reached as it is."),
+        )
+}
+
+fn result_screen(
+    report: &Report,
+    colors: Colors,
+    cx: &mut Context<Swab>,
+) -> impl IntoElement + use<> {
+    let mut lines: Vec<AnyElement> = Vec::new();
+    let mut line = |text: String, colour: Hsla| {
+        lines.push(
+            div()
+                .text_sm()
+                .text_color(colour)
+                .child(text)
+                .into_any_element(),
+        );
+    };
+    if let (Some(before), Some(after)) = (report.free_before, report.free_after) {
+        line(
+            format!(
+                "Free space went from {} to {}.",
+                format::bytes(before),
+                format::bytes(after)
+            ),
+            colors.fg,
+        );
+        let measured = after.saturating_sub(before);
+        if report.deleted_bytes > 0 && measured < report.deleted_bytes / 10 * 7 {
+            line(
+                "macOS is still giving some of that space back; it can take a minute to show."
+                    .into(),
+                colors.muted,
+            );
+        }
+    }
+    if report.trashed > 0 {
+        line(
+            format!(
+                "{} ({}) went to the Trash. Put them back from there if you need them, or empty the Trash to get that space too.",
+                plural(report.trashed, "item"),
+                format::bytes(report.trashed_bytes)
+            ),
+            colors.fg,
+        );
+    }
+    if report.stopped {
+        line(
+            "You stopped the clean-up: everything not reached is still there.".into(),
+            colors.muted,
+        );
+    }
+    if !report.failures.is_empty() {
+        line(
+            format!(
+                "{} stayed where they were:",
+                plural(report.failures.len(), "item")
+            ),
+            colors.caution,
+        );
+        for (what, why) in report.failures.iter().take(4) {
+            line(format!("{what}: {why}"), colors.muted);
+        }
+    }
+    v_flex()
+        .id("result")
+        .debug_selector(|| "result".into())
+        .flex_1()
+        .p_5()
+        .gap_3()
+        .child(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(Icon::new(IconName::CircleCheck).text_color(colors.ready))
+                .child(
+                    div()
+                        .text_xl()
+                        .font_semibold()
+                        .child(format!("Freed {}", format::bytes(report.deleted_bytes))),
+                ),
+        )
+        .children(lines)
+        .child(
+            div().pt_2().child(
+                Button::new("done")
+                    .primary()
+                    .label("Done")
+                    .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
+            ),
+        )
+}
+
+/// A failure in words anyone can act on.
+fn plain_why(kind: std::io::ErrorKind) -> String {
+    match kind {
+        std::io::ErrorKind::PermissionDenied => {
+            "macOS didn't allow it. Give Swab Full Disk Access, or leave it.".into()
+        }
+        _ => "it is in use or locked. Quit the app using it, then scan again.".into(),
+    }
+}
+
+/// A category's coloured tile with its icon.
+fn tile(icon: &'static str, colour: Hsla, size: f32) -> impl IntoElement {
+    div()
+        .flex_none()
+        .size(px(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(size * 0.28))
+        .bg(colour.opacity(0.16))
+        .child(
+            Icon::empty()
+                .path(icon)
+                .size(px(size * 0.58))
+                .text_color(colour),
+        )
+}
+
+/// A key as printed on the keyboard.
+fn keycap(keys: &'static str, colors: Colors) -> impl IntoElement {
+    div()
+        .px_1()
+        .rounded_sm()
+        .border_1()
+        .border_color(colors.border)
+        .text_xs()
+        .text_color(colors.muted)
+        .child(keys)
 }
 
 /// A category's tick box with three states, drawn here since the kit's checkbox has no mixed one:
@@ -618,7 +1810,6 @@ fn tick_box(
         .id(("category-tick", index))
         .debug_selector(move || format!("category-tick-{index}"))
         .flex_none()
-        .mt(px(2.))
         .size(px(16.))
         .flex()
         .items_center()
@@ -640,28 +1831,17 @@ fn tick_box(
         }))
 }
 
-/// A small label tinted with `color`, its text in `text` so it reads in both themes.
-fn badge(label: &'static str, color: Hsla, text: Hsla) -> impl IntoElement {
-    div()
-        .flex_none()
-        .px_1p5()
-        .rounded_sm()
-        .text_xs()
-        .bg(color.opacity(0.18))
-        .border_1()
-        .border_color(color.opacity(0.6))
-        .text_color(text)
-        .child(label)
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// With `SWAB_TIMING=1`, prints once per label how long after the start it happened.
 fn timing(label: &'static str) {
-    use std::sync::Mutex;
     static SEEN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     if std::env::var_os("SWAB_TIMING").is_none() {
         return;
     }
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = lock(&SEEN);
     if !seen.contains(&label) {
         seen.push(label);
         let ms = crate::STARTED
@@ -683,6 +1863,7 @@ fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
+#[cfg(test)]
 pub(crate) fn selected_text(count: usize, size: u64) -> String {
     if count == 0 {
         "Nothing selected".into()
@@ -714,356 +1895,4 @@ pub(crate) fn cleanup_summary(deleted: usize, trashed: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use gpui_kit::{TestAppContext, VisualTestContext};
-    use swab_core::catalog::{Action, Mode, Rule, Safety};
-    use swab_core::{Category, Item, Scan};
-
-    use super::*;
-
-    fn category(safety: Safety, action: Action, sizes: &[u64]) -> Category {
-        Category {
-            rule: Rule {
-                id: "t",
-                name: "Test",
-                description: "",
-                safety,
-                action,
-                mode: Mode::Children,
-                roots: vec![PathBuf::from("/nowhere")],
-                exclude: &[],
-                manual: &[],
-                filter: None,
-            },
-            items: sizes
-                .iter()
-                .enumerate()
-                .map(|(i, &size)| Item {
-                    path: PathBuf::from(format!("/nowhere/{i}")),
-                    size,
-                    modified: None,
-                    selected: safety == Safety::Safe,
-                    manual: false,
-                })
-                .collect(),
-            skipped: vec![],
-        }
-    }
-
-    #[gpui_kit::test]
-    fn ticks_change_the_selected_total(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        let scan = Scan {
-            categories: vec![
-                category(Safety::Safe, Action::Delete, &[2_000_000, 1_000_000]),
-                category(Safety::Review, Action::Trash, &[5_000_000]),
-            ],
-        };
-        let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
-        let view = window.root(cx).unwrap();
-        let cx = &mut VisualTestContext::from_window(*window, cx);
-        cx.run_until_parked();
-        let total = |cx: &mut VisualTestContext| {
-            view.read_with(cx, |view, _| {
-                let scan = view.scan.as_ref().unwrap();
-                selected_text(scan.selected_count(), scan.selected_size())
-            })
-        };
-        assert_eq!(total(cx), "2 items selected · 3.0 MB");
-        view.update(cx, |view, cx| view.toggle_category(1, true, cx));
-        assert_eq!(total(cx), "3 items selected · 8.0 MB");
-        view.update(cx, |view, cx| view.toggle_item(0, 0, false, cx));
-        assert_eq!(total(cx), "2 items selected · 6.0 MB");
-        view.update(cx, |view, cx| view.toggle_category(0, false, cx));
-        view.update(cx, |view, cx| view.toggle_category(1, false, cx));
-        assert_eq!(total(cx), "Nothing selected");
-        // The window still draws with everything expanded.
-        view.update(cx, |view, cx| {
-            view.expanded.extend([0, 1]);
-            cx.notify();
-        });
-        cx.run_until_parked();
-    }
-
-    #[gpui_kit::test]
-    fn cleaning_removes_the_ticked_items_and_says_what_was_freed(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        // Only Safe rules find something here, so nothing goes to the real Trash.
-        let home = tempfile::tempdir().unwrap();
-        let caches = home.path().join("Library/Caches");
-        let logs = home.path().join("Library/Logs");
-        for file in [caches.join("app/blob"), logs.join("app.log")] {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(&file, vec![1u8; 50_000]).unwrap();
-        }
-        let home_path = home.path().to_path_buf();
-        let window = cx.add_window(move |window, cx| {
-            Swab::new(
-                Some(home_path),
-                Startup {
-                    scan: true,
-                    ..Startup::default()
-                },
-                window,
-                cx,
-            )
-        });
-        let view = window.root(cx).unwrap();
-        let cx = &mut VisualTestContext::from_window(*window, cx);
-        cx.run_until_parked();
-        let ids = view.read_with(cx, |view, _| {
-            let scan = view.scan.as_ref().expect("the scan finished");
-            scan.categories
-                .iter()
-                .map(|c| c.rule.id)
-                .collect::<Vec<_>>()
-        });
-        assert_eq!(ids, ["app-caches", "logs"]);
-
-        view.update(cx, |view, cx| view.clean(cx));
-        cx.run_until_parked();
-        assert!(!caches.join("app").exists());
-        assert!(!logs.join("app.log").exists());
-        assert!(caches.exists() && logs.exists(), "the rules' folders stay");
-        view.read_with(cx, |view, _| {
-            let note = view.note.clone().unwrap_or_default();
-            assert!(
-                note.starts_with("Freed ") && !note.contains("could not"),
-                "{note}"
-            );
-            assert!(view.busy.is_none());
-            assert!(
-                view.scan.as_ref().unwrap().categories.is_empty(),
-                "the rescan found nothing left"
-            );
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_click_on_a_category_tick_does_not_expand_it(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        let scan = Scan {
-            categories: vec![category(Safety::Review, Action::Trash, &[1_000, 2_000])],
-        };
-        let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
-        let view = window.root(cx).unwrap();
-        let cx = &mut VisualTestContext::from_window(*window, cx);
-        cx.run_until_parked();
-        let tick = cx
-            .debug_bounds("category-tick-0")
-            .expect("the tick is drawn");
-        cx.simulate_click(tick.center(), gpui_kit::Modifiers::none());
-        cx.run_until_parked();
-        view.read_with(cx, |view, _| {
-            assert_eq!(
-                view.scan.as_ref().unwrap().categories[0].ticked(),
-                Some(true),
-                "the click ticked it"
-            );
-            assert!(view.expanded.is_empty(), "the click did not expand the row");
-        });
-        // A click on the row itself, beside the tick, expands it.
-        cx.simulate_click(
-            tick.center() + gpui_kit::point(gpui_kit::px(200.), gpui_kit::px(0.)),
-            gpui_kit::Modifiers::none(),
-        );
-        cx.run_until_parked();
-        view.read_with(cx, |view, _| assert!(view.expanded.contains(&0)));
-    }
-
-    /// Which mark the category's tick box draws: "ticked", "mixed" or "empty".
-    fn drawn_mark(cx: &mut VisualTestContext) -> &'static str {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-        assert!(
-            cx.debug_bounds("category-tick-0").is_some(),
-            "the box is drawn"
-        );
-        match (
-            cx.debug_bounds("category-tick-0-ticked").is_some(),
-            cx.debug_bounds("category-tick-0-mixed").is_some(),
-        ) {
-            (true, false) => "ticked",
-            (false, true) => "mixed",
-            (false, false) => "empty",
-            _ => panic!("two marks at once"),
-        }
-    }
-
-    #[gpui_kit::test]
-    fn the_category_tick_shows_three_states_and_clicks_through_them(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        let scan = Scan {
-            categories: vec![category(
-                Safety::Safe,
-                Action::Delete,
-                &[1_000, 2_000, 3_000],
-            )],
-        };
-        let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
-        let view = window.root(cx).unwrap();
-        let cx = &mut VisualTestContext::from_window(*window, cx);
-        let ticked = |cx: &mut VisualTestContext| {
-            view.read_with(cx, |view, _| {
-                view.scan.as_ref().unwrap().categories[0].ticked()
-            })
-        };
-        assert_eq!(drawn_mark(cx), "ticked");
-
-        // Some ticked: a dash, never an empty box.
-        view.update(cx, |view, cx| view.toggle_item(0, 1, false, cx));
-        assert_eq!(ticked(cx), None);
-        assert_eq!(drawn_mark(cx), "mixed");
-
-        // A click on the dash unticks everything.
-        let center = cx.debug_bounds("category-tick-0").unwrap().center();
-        cx.simulate_click(center, gpui_kit::Modifiers::none());
-        assert_eq!(ticked(cx), Some(false));
-        assert_eq!(drawn_mark(cx), "empty");
-
-        // A click on the empty box ticks everything.
-        cx.simulate_click(center, gpui_kit::Modifiers::none());
-        assert_eq!(ticked(cx), Some(true));
-        assert_eq!(drawn_mark(cx), "ticked");
-        view.read_with(cx, |view, _| assert!(view.expanded.is_empty()));
-    }
-
-    /// The window as the app opens it, with the kit's root (dialogs need it).
-    fn open_with_root(
-        cx: &mut TestAppContext,
-        home: PathBuf,
-        startup: Startup,
-    ) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Swab>) {
-        cx.update(|cx| {
-            let options = gpui_kit::WindowOptions {
-                window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
-                    origin: gpui_kit::Point::default(),
-                    size: gpui_kit::size(px(760.), px(800.)),
-                })),
-                ..Default::default()
-            };
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| Swab::new(Some(home), startup, window, cx))
-            })
-            .unwrap()
-        })
-    }
-
-    /// A temporary home with a cache and a log, both under Safe rules: nothing goes to the real Trash.
-    fn home_with_two_files() -> (tempfile::TempDir, Vec<PathBuf>) {
-        let home = tempfile::tempdir().unwrap();
-        let files = vec![
-            home.path().join("Library/Caches/app/blob"),
-            home.path().join("Library/Logs/app.log"),
-        ];
-        for file in &files {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, vec![1u8; 50_000]).unwrap();
-        }
-        (home, files)
-    }
-
-    #[gpui_kit::test]
-    fn return_cancels_the_confirmation_and_only_the_button_cleans(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        let (home, files) = home_with_two_files();
-        let startup = Startup {
-            scan: true,
-            ..Startup::default()
-        };
-        let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
-        let cx = &mut VisualTestContext::from_window(window, cx);
-        cx.run_until_parked();
-        let open = |cx: &mut VisualTestContext| {
-            cx.update(|window, cx| view.update(cx, |view, cx| view.confirm_clean(window, cx)));
-            cx.run_until_parked();
-            assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
-        };
-
-        open(cx);
-        cx.simulate_keystrokes("enter");
-        cx.run_until_parked();
-        assert!(
-            !cx.update(|window, cx| window.has_active_dialog(cx)),
-            "Return closed it"
-        );
-        assert!(
-            files.iter().all(|file| file.exists()),
-            "Return cleaned nothing"
-        );
-
-        open(cx);
-        cx.simulate_keystrokes("escape");
-        cx.run_until_parked();
-        assert!(
-            files.iter().all(|file| file.exists()),
-            "Escape cleaned nothing"
-        );
-
-        open(cx);
-        let button = cx
-            .debug_bounds("confirm-clean")
-            .expect("the Clean Up button is drawn");
-        cx.simulate_click(button.center(), gpui_kit::Modifiers::none());
-        cx.run_until_parked();
-        assert!(
-            files.iter().all(|file| !file.exists()),
-            "the button cleaned"
-        );
-        view.read_with(cx, |view, _| {
-            assert!(
-                view.note
-                    .as_ref()
-                    .is_some_and(|note| note.starts_with("Freed "))
-            );
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_preview_opens_the_confirmation_and_cannot_clean(cx: &mut TestAppContext) {
-        cx.update(gpui_kit::init);
-        let (home, files) = home_with_two_files();
-        let startup = Startup {
-            scan: true,
-            preview_confirmation: true,
-            ..Startup::default()
-        };
-        let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
-        let cx = &mut VisualTestContext::from_window(window, cx);
-        cx.run_until_parked();
-        assert!(
-            cx.update(|window, cx| window.has_active_dialog(cx)),
-            "it opened by itself"
-        );
-        let button = cx
-            .debug_bounds("confirm-clean")
-            .expect("the Clean Up button is drawn");
-        cx.simulate_click(button.center(), gpui_kit::Modifiers::none());
-        cx.run_until_parked();
-        assert!(
-            files.iter().all(|file| file.exists()),
-            "a preview never cleans"
-        );
-        view.read_with(cx, |view, _| {
-            assert_eq!(view.note.as_deref(), Some("Preview: nothing was cleaned."));
-        });
-    }
-
-    #[test]
-    fn the_confirmation_says_what_is_permanent() {
-        assert_eq!(
-            cleanup_summary(3, 1),
-            "3 items will be deleted permanently and cannot be recovered. 1 item will be moved to the Trash."
-        );
-        assert_eq!(cleanup_summary(0, 2), "2 items will be moved to the Trash.");
-        assert_eq!(
-            shown_path(
-                Path::new("/Users/a/Library/Logs"),
-                Some(Path::new("/Users/a"))
-            ),
-            "~/Library/Logs"
-        );
-    }
-}
+mod tests;

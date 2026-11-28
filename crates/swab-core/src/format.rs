@@ -21,15 +21,21 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
-/// How long ago `then` was: `today`, `3 days ago`, `5 months ago`.
+/// How long ago `then` was, in words: `just now`, `5 min ago`, `3 hours ago`, `yesterday`,
+/// `12 days ago`, `5 months ago`.
 pub fn age(then: SystemTime, now: SystemTime) -> String {
-    let days = now.duration_since(then).unwrap_or(Duration::ZERO).as_secs() / 86_400;
+    let secs = now.duration_since(then).unwrap_or(Duration::ZERO).as_secs();
     let plural = |n: u64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
-    match days {
-        0 => "today".into(),
-        1..=30 => plural(days, "day"),
-        31..=364 => plural(days / 30, "month"),
-        _ => plural(days / 365, "year"),
+    match secs {
+        0..60 => "just now".into(),
+        60..3_600 => format!("{} min ago", secs / 60),
+        3_600..86_400 => plural(secs / 3_600, "hour"),
+        86_400..172_800 => "yesterday".into(),
+        _ => match secs / 86_400 {
+            days @ 2..=30 => plural(days, "day"),
+            days @ 31..=364 => plural(days / 30, "month"),
+            days => plural(days / 365, "year"),
+        },
     }
 }
 
@@ -50,12 +56,16 @@ mod tests {
     #[test]
     fn ages() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000 * 86_400);
-        let ago = |days: u64| age(now - Duration::from_secs(days * 86_400), now);
-        assert_eq!(ago(0), "today");
-        assert_eq!(ago(1), "1 day ago");
-        assert_eq!(ago(12), "12 days ago");
-        assert_eq!(ago(90), "3 months ago");
-        assert_eq!(ago(800), "2 years ago");
-        assert_eq!(age(now + Duration::from_secs(60), now), "today");
+        let ago = |secs: u64| age(now - Duration::from_secs(secs), now);
+        let day = 86_400;
+        assert_eq!(ago(10), "just now");
+        assert_eq!(ago(17 * 60), "17 min ago");
+        assert_eq!(ago(3_600), "1 hour ago");
+        assert_eq!(ago(5 * 3_600), "5 hours ago");
+        assert_eq!(ago(day + 60), "yesterday");
+        assert_eq!(ago(12 * day), "12 days ago");
+        assert_eq!(ago(90 * day), "3 months ago");
+        assert_eq!(ago(800 * day), "2 years ago");
+        assert_eq!(age(now + Duration::from_secs(60), now), "just now");
     }
 }
