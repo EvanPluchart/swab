@@ -260,6 +260,32 @@ fn the_keyboard_moves_ticks_and_opens_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn cmd_r_scans_again(cx: &mut TestAppContext) {
+    init(cx);
+    let (home, _) = home_with_two_files();
+    let startup = Startup {
+        running: nothing_open(),
+        ..Startup::default()
+    };
+    let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    settle(cx);
+    std::fs::write(home.path().join("Library/Logs/new.log"), vec![1u8; 20_000]).unwrap();
+    cx.simulate_keystrokes("cmd-r");
+    view.read_with(cx, |view, _| assert!(matches!(view.phase, Phase::Scanning)));
+    settle(cx);
+    view.read_with(cx, |view, _| {
+        let logs = view
+            .scan
+            .categories
+            .iter()
+            .find(|c| c.rule.id == "logs")
+            .unwrap();
+        assert_eq!(logs.items.len(), 2, "the new log was found");
+    });
+}
+
+#[gpui_kit::test]
 fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAppContext) {
     init(cx);
     let (home, files) = home_with_two_files();

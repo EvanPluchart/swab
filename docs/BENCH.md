@@ -9,7 +9,7 @@ read only. Tools: `cargo run --release -p swab-core --example scan_time` (the en
 | Data | v1 (`21a41c3`) | v2 | |
 | --- | --- | --- | --- |
 | Synthetic home, 218,600 files, cloned pnpm store (`HOME=… scan_time`, 5 runs) | 370–412 ms | 153–171 ms | v1 built in a worktree, same data |
-| This Mac, before the owner's first clean-up (2026-11-28 14:51) | 4.1–4.3 s (6.5 s cold) | 1.7–1.9 s | v2 without the clone sizes at that point; the data then changed |
+| This Mac, before the owner's first clean-up (2026-11-28 14:51) | 4.1–4.3 s (6.5 s cold) | 1.7–1.9 s, not comparable | the pnpm store was being emptied around these v2 runs (its folder changed at 14:52:11): not established as the same data |
 
 v2 shares the folders still to read between 3 threads, so one big item (a 7 GB store) no longer runs
 on one thread; one `lstat` per entry, plus one `getattrlist` per file only where clones happen.
@@ -19,12 +19,17 @@ on one thread; one `lstat` per entry, plus one `getattrlist` per file only where
 | Item | v1 | v2 |
 | --- | --- | --- |
 | pnpm store on this Mac, before the clean-up | 7.38 GB counted | — (emptied by the clean-up before v2 could read it) |
+| v1's default selection on this Mac, then the owner's clean-up | 14 GB announced | free space rose 34 → 42 GiB (about 8.6 GB): consistent with a 7.38 GB store made of clones freeing little |
 | Synthetic pnpm store whose files are APFS clones in a project | 315 MB | 0 bytes (removing it frees nothing) |
 | Two hard links to one file inside an item | counted twice | counted once (test) |
 | A file also hard-linked outside the item | counted | not counted (test) |
 
 pnpm on this Mac imports packages as APFS clones (every store file has one link), not hard links:
 the clone check is what makes its size honest.
+
+A demonstration clean-up of 552 MB on a made-up home of real (not cloned) files: macOS then showed
+552 MB more free space (`docs/screenshots/v2-result-light.png`). On a home copied with `cp -c`
+(clones) the same clean-up had shown 12 KB more: removing clones frees nothing, as v2 now counts.
 
 ## App
 

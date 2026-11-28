@@ -130,17 +130,23 @@ session's choices, not the owner's.
 
 ## D-011 — Look and keys
 
-- One column, 460 × 760 by default, 400 × 540 at least; a virtual list (`gpui::list`), so a category of
+- One column, 460 × 760 by default, 400 × 640 at least (at 540 the list had room for one row); a virtual list (`gpui::list`), so a category of
   thousands of items stays smooth (tested with 5,000).
 - Swab's colours: the primary button wears the icon's teal-to-blue gradient (the kit's button token), the
   "ready" figure and bar are the icon's teal, warnings use a darker amber than the kit's yellow on light.
   Category icons are Lucide icons (ISC) embedded in the binary, each on a tile of its own colour.
 - "used … ago" is the newest modification inside the item: the closest thing to last use Swab can read.
+  Every row shows it; when an item's second line says it is open or must be reinstalled by hand, its age
+  moves under its size.
+- Swab's own words: "X free" against "Y can go", "Scanned 2 min ago". Two of Levo's exact phrases had
+  crept into the first v2 build ("ready", "Checked just now") and were replaced.
 - Keys: ↑/↓, Space, →/Return (open), ← (close or go back to the category), ⌘R (scan again), ⌘⌫ (open
   the confirmation, then confirm inside it). Return and Escape still cancel the confirmation.
 - Captures and demonstrations: `SWAB_HOME` scans another folder; `SWAB_DEMO_CLEAN=1` cleans what is
   ticked once scanned, and only when that folder is under the temporary folder; `SWAB_DEMO_SLOW_MS`
-  slows the scan (or, with a demo clean-up, the clean-up) so a capture catches the progress.
+  slows the scan (or, with a demo clean-up, the clean-up) so a capture catches the progress;
+  `SWAB_WINDOW_SIZE=WxH` opens the window at another size. A demonstration home is copied with `cp -R`,
+  not `cp -c`: clones would make a clean-up free nothing.
 
 ## D-012 — Bundle profile
 

@@ -848,8 +848,8 @@ impl Swab {
         let (ready_text, ready_word) = match &self.phase {
             Phase::Done(report) => (format::bytes(report.deleted_bytes), "freed"),
             Phase::Cleaning(cleaning) => (format::bytes(cleaning.total_bytes), "to free"),
-            Phase::Scanning if ready == 0 => ("…".to_string(), "ready"),
-            _ => (format::bytes(ready), "ready"),
+            Phase::Scanning if ready == 0 => ("…".to_string(), "can go"),
+            _ => (format::bytes(ready), "can go"),
         };
         let settled = matches!(self.phase, Phase::Scanning | Phase::Ready);
         v_flex()
@@ -1299,6 +1299,11 @@ impl Swab {
         } else {
             None
         };
+        let has_status = status.is_some();
+        let age_right = item
+            .modified
+            .map(|modified| format::age(modified, SystemTime::now()))
+            .unwrap_or_default();
         let key = index * 100_000 + item_index;
         let open = self.details == Some((index, item_index));
         let path = item.path.clone();
@@ -1367,7 +1372,17 @@ impl Swab {
                                     }),
                             ),
                     )
-                    .child(div().flex_none().text_sm().child(format::bytes(item.size))),
+                    .child(
+                        v_flex()
+                            .flex_none()
+                            .items_end()
+                            .child(div().text_sm().child(format::bytes(item.size)))
+                            .when(has_status, |column| {
+                                column.child(
+                                    div().text_xs().text_color(colors.muted).child(age_right),
+                                )
+                            }),
+                    ),
             )
             .when(open, |this| {
                 this.child(
@@ -1436,8 +1451,8 @@ impl Swab {
 
     fn footer(&self, colors: Colors, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let status = match (&self.phase, self.scanned_at) {
-            (Phase::Scanning, _) => "Checking…".to_string(),
-            (_, Some(at)) => format!("Checked {}", format::age(at, SystemTime::now())),
+            (Phase::Scanning, _) => "Scanning…".to_string(),
+            (_, Some(at)) => format!("Scanned {}", format::age(at, SystemTime::now())),
             _ => String::new(),
         };
         h_flex()
@@ -1593,7 +1608,7 @@ fn disk_bar(space: Option<Space>, ready: u64, colors: Colors) -> impl IntoElemen
                 .text_xs()
                 .text_color(colors.muted)
                 .child(legend(colors.muted.opacity(0.55), "Used", used - ready))
-                .child(legend(colors.ready, "Ready", ready))
+                .child(legend(colors.ready, "Can go", ready))
                 .child(legend(colors.track, "Free", free)),
         )
 }
@@ -1701,8 +1716,10 @@ fn result_screen(
         );
         if report.deleted_bytes > 0 && measured < report.deleted_bytes / 10 * 7 {
             line(
-                "macOS is still giving some of that space back; it can take a minute to show."
-                    .into(),
+                format!(
+                    "macOS shows only {} more so far: it may still be catching up, or part of what was removed shared its space with copies elsewhere.",
+                    format::bytes(measured)
+                ),
                 colors.muted,
             );
         }

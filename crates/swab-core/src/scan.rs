@@ -313,7 +313,8 @@ fn measure_all(
                         if pending.load(Ordering::Acquire) == 0 {
                             break;
                         }
-                        std::thread::yield_now();
+                        // Another thread is reading the last folders; they may hand out more.
+                        std::thread::sleep(std::time::Duration::from_millis(1));
                         continue;
                     };
                     on(Event::Looking(&folder));

@@ -41,13 +41,21 @@ fn main() {
                 }
             })
             .detach();
+            // SWAB_WINDOW_SIZE=WxH opens the window at another size (captures of the smallest one).
+            let (width, height) = std::env::var("SWAB_WINDOW_SIZE")
+                .ok()
+                .and_then(|value| {
+                    let (w, h) = value.split_once('x')?;
+                    Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))
+                })
+                .unwrap_or((460., 760.));
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(460.), px(760.)),
+                    size(px(width), px(height)),
                     cx,
                 ))),
-                window_min_size: Some(size(px(400.), px(540.))),
+                window_min_size: Some(size(px(400.), px(640.))),
                 app_id: Some("swab".into()),
                 ..TitleBar::window_options()
             };
