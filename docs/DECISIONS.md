@@ -255,3 +255,23 @@ The v1 screenshots, which showed real folder names of the owner's Mac, are remov
 words in these documents are rephrased in English; no absolute path with a user name, session id or
 terminal address is left in the tracked files. The git history keeps the earlier versions; it is not
 rewritten.
+
+## D-020 — Code readable by a human, before the first release
+
+The owner asked for a clean-up of the code before the release: no comments, readable code. His
+"code-human-readable" skill, written for TypeScript, was transposed to Swab by the supervising session:
+
+- Paragraphs: a blank line between the steps of a function.
+- No comments: names say what the code does; the non-obvious why goes to `docs/technique/<subject>.md`.
+  What stays: the `// SAFETY:` line above an `unsafe` block, and the reason of an `#[expect]`, a few
+  words.
+- Domain names: one letter only for a loop counter and the `(a, b)` of a sort.
+- No complex condition on one line; data chains of more than two operations in named steps.
+- Scope (the supervising session's choice): all of `crates/`, `scripts/` and `packaging/macos/`;
+  configuration files (`Cargo.toml`, `.cargo/config.toml`, the workflows) keep their comments, which
+  document settings; `site/` and the READMEs are someone else's.
+
+Two calls of this session: GPUI element builders (`div().px_4().gap_2()…`) are layout, not data chains,
+so they are not split step by step, but long ones are cut into named parts; and `scripts/density.py`
+measures the result (comments, one-letter names, blank lines, blocks of more than 15 lines without one).
+No behaviour changed: the tests are the same, and the disk image's layout file is byte for byte the same.

@@ -20,11 +20,17 @@
   empty box ticks everything, a dash or a tick unticks everything.
 - **The access banner** is one line that opens on the steps; put aside, it stays aside until the next
   launch (not stored).
-- **Wording.** "X free" against "Y can go", "Scanned 2 min ago": Swab's own words. The sentence shows a
-  decimal when whole units would show the same size twice (`format::bytes_precise`). "used … ago" is the
-  newest modification inside an item, the closest thing to last use Swab can read. What is scanned and
-  removed is named as the list names it, never by its path.
+  "Relaunch Swab" opens a new copy a second later (`sleep 1; open -n`) and quits: macOS applies a new
+  Full Disk Access only to a process started after it.
+- **Wording.** "X free" against "Y can go", "Scanned 2 min ago": Swab's own words. Free space is what an
+  ordinary user can still write (`f_bavail`), as `df` says it; sizes are in decimal units, as Finder
+  shows them. The sentence shows a decimal when whole units would show the same size twice
+  (`format::bytes_precise`). "used … ago" is the newest modification inside an item, the closest thing
+  to last use Swab can read. What is scanned and removed is named as the list names it, never by its
+  path.
 - **The look.** The primary button wears the icon's teal-to-blue gradient (the kit's `button_primary`
   token takes a gradient). The kit's yellow is too light on white, so warning text uses a darker amber.
   The kit's dialog veil is nearly transparent; Swab sets 32 % (light) and 55 % (dark). The theme is set
   again after each light or dark change, since the kit reloads its own then.
+- **The gauges** sit in three equal columns: a long detail is cut, never widens its column. Each ring is
+  drawn as two arcs, since one arc over more than half a turn loses its shape.

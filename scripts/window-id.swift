@@ -1,10 +1,3 @@
-// Prints the CGWindowID of the main window of the named process (default
-// "swab"), for `screencapture -l <id>`: among its windows, the one on screen
-// with the largest area. (GPUI also owns a small off-screen
-// helper window, which must not be picked.)
-// With a process id, only that process's windows count: another Swab may be
-// open (the user's own), and its window must never be taken for ours.
-// Usage: swift scripts/window-id.swift [owner-name] [pid]
 import CoreGraphics
 import Foundation
 
@@ -16,14 +9,16 @@ var best: (id: Int, rank: (Int, Double))?
 for window in windows {
     let name = (window[kCGWindowOwnerName as String] as? String ?? "").lowercased()
     let layer = window[kCGWindowLayer as String] as? Int ?? -1
-    // Any layer: Swab's panel floats above other windows; its menu bar item is tiny and loses on area.
     guard name == owner, layer >= 0 else { continue }
-    if let onlyPid, (window[kCGWindowOwnerPID as String] as? Int) != onlyPid { continue }
+
+    let ownerPid = window[kCGWindowOwnerPID as String] as? Int
+    if let onlyPid, ownerPid != onlyPid { continue }
+
     let bounds = window[kCGWindowBounds as String] as? [String: Double] ?? [:]
     let area = (bounds["Width"] ?? 0) * (bounds["Height"] ?? 0)
     let onScreen = (window[kCGWindowIsOnscreen as String] as? Bool) ?? false
-    // GPUI keeps hidden helper windows (one of 500 × 500 points beside the panel): never those.
     guard onScreen else { continue }
+
     let id = window[kCGWindowNumber as String] as? Int ?? 0
     let rank = (onScreen ? 1 : 0, area)
     if let current = best, current.rank >= rank { continue }

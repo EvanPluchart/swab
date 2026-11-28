@@ -5,6 +5,8 @@ the home folder, so tests point a whole catalogue at a temporary home.
 
 ## A rule
 
+- `name`, `description`, `details`: everyday words, no jargon; `details` answers "What is this?": what
+  it is and what happens once it is removed.
 - `safety`: `Safe` regenerates by itself and starts ticked; `Review` is the user's own files and starts
   unticked.
 - `action`: `Delete` removes for good, so the space comes back at once; `Trash` moves to the Trash.

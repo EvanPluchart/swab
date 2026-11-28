@@ -1,5 +1,3 @@
-//! The engine's guarantees, on temporary folders only: nothing here touches the user's files.
-
 use std::cell::RefCell;
 use std::fs;
 use std::io;
@@ -18,10 +16,12 @@ fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec
         name: id,
         description: "",
         details: "",
+
         safety,
         action,
         mode,
         roots,
+
         labels: &[],
         per_app: false,
         clones: false,
@@ -31,7 +31,6 @@ fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec
     }
 }
 
-/// A clean-up that is never stopped and reports nothing.
 fn run(scan: &swab_core::Scan, trash: &dyn Fn(&Path) -> io::Result<()>) -> Outcome {
     clean_with(scan, trash, &AtomicBool::new(false), &mut |_| {})
 }
@@ -49,9 +48,11 @@ fn no_trash(path: &Path) -> io::Result<()> {
 fn sizes_count_every_file_once_and_sort_largest_first() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
+
     write(&root.join("small/a"), 10_000);
     write(&root.join("big/a"), 100_000);
     write(&root.join("big/deep/b"), 100_000);
+
     let found = scan::scan(vec![rule(
         "c",
         Safety::Safe,
@@ -59,10 +60,10 @@ fn sizes_count_every_file_once_and_sort_largest_first() {
         Mode::Children,
         vec![root.clone()],
     )]);
+
     let items = &found.categories[0].items;
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].path, root.join("big"));
-    // Allocated blocks: at least the bytes written, never wildly more.
     assert!(
         items[0].size >= 200_000 && items[0].size < 260_000,
         "{}",
@@ -79,9 +80,11 @@ fn sizes_count_every_file_once_and_sort_largest_first() {
 #[test]
 fn selection_defaults_from_safety_and_totals_follow_the_ticks() {
     let home = tempfile::tempdir().unwrap();
+
     write(&home.path().join("safe/a"), 4096);
     write(&home.path().join("mine/b"), 8192);
     write(&home.path().join("mine/c"), 8192);
+
     let mut found = scan::scan(vec![
         rule(
             "safe",
@@ -98,14 +101,17 @@ fn selection_defaults_from_safety_and_totals_follow_the_ticks() {
             vec![home.path().join("mine")],
         ),
     ]);
+
     let safe = found.categories[0].size();
     assert_eq!(found.categories[0].ticked(), Some(true));
     assert_eq!(found.categories[1].ticked(), Some(false));
     assert_eq!(found.selected_size(), safe);
     assert_eq!(found.selected_count(), 1);
+
     found.categories[1].items[0].selected = true;
     assert_eq!(found.categories[1].ticked(), None);
     assert_eq!(found.selected_count(), 2);
+
     found.categories[1].set_all(true);
     assert_eq!(found.selected_size(), safe + found.categories[1].size());
     found.categories[0].set_all(false);
@@ -116,9 +122,11 @@ fn selection_defaults_from_safety_and_totals_follow_the_ticks() {
 fn only_ticked_items_are_removed() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
+
     write(&root.join("keep/a"), 5000);
     write(&root.join("drop/a"), 5000);
     write(&root.join("drop.bin"), 5000);
+
     let mut found = scan::scan(vec![rule(
         "c",
         Safety::Safe,
@@ -126,11 +134,14 @@ fn only_ticked_items_are_removed() {
         Mode::Children,
         vec![root.clone()],
     )]);
+
     for item in &mut found.categories[0].items {
         item.selected = item.path != root.join("keep");
     }
+
     let expected: u64 = found.selected().map(|(_, item)| item.size).sum();
     let outcome = run(&found, &no_trash);
+
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert_eq!(outcome.removed, 2);
     assert_eq!(outcome.freed, expected);
@@ -145,8 +156,10 @@ fn only_ticked_items_are_removed() {
 fn whole_folders_are_emptied_and_kept() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join(".npm/_cacache");
+
     write(&root.join("index/x"), 3000);
     write(&root.join("content/y"), 3000);
+
     let found = scan::scan(vec![rule(
         "p",
         Safety::Safe,
@@ -155,6 +168,7 @@ fn whole_folders_are_emptied_and_kept() {
         vec![root.clone()],
     )]);
     assert_eq!(found.categories[0].items[0].path, root);
+
     let outcome = run(&found, &no_trash);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert!(root.exists());
@@ -165,7 +179,9 @@ fn whole_folders_are_emptied_and_kept() {
 fn trash_rules_hand_items_to_the_trash_and_delete_nothing() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("Downloads");
+
     write(&root.join("old.dmg"), 5000);
+
     let found = scan::scan(vec![rule(
         "d",
         Safety::Review,
@@ -173,13 +189,16 @@ fn trash_rules_hand_items_to_the_trash_and_delete_nothing() {
         Mode::Children,
         vec![root.clone()],
     )]);
+
     let mut found = found;
     found.categories[0].set_all(true);
+
     let trashed = RefCell::new(Vec::new());
     let outcome = run(&found, &|path: &Path| {
         trashed.borrow_mut().push(path.to_path_buf());
         Ok(())
     });
+
     assert_eq!(outcome.removed, 1);
     assert_eq!(*trashed.borrow(), vec![root.join("old.dmg")]);
     assert!(
@@ -193,9 +212,12 @@ fn paths_outside_the_roots_are_refused() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
     let outside = home.path().join("precious");
+
     write(&root.join("a"), 100);
     write(&outside.join("b"), 100);
+
     let roots = vec![root.clone()];
+
     assert!(check_inside(&root.join("a"), &roots).is_ok());
     assert!(check_inside(&outside.join("b"), &roots).is_err());
     assert!(
@@ -208,7 +230,6 @@ fn paths_outside_the_roots_are_refused() {
         "relative"
     );
 
-    // An item edited to point outside its rule is refused at clean time, and stays.
     let mut found = scan::scan(vec![rule(
         "c",
         Safety::Safe,
@@ -216,8 +237,10 @@ fn paths_outside_the_roots_are_refused() {
         Mode::Children,
         roots,
     )]);
+
     found.categories[0].items[0].path = outside.join("b");
     let outcome = run(&found, &no_trash);
+
     assert_eq!(outcome.removed, 0);
     assert_eq!(outcome.failures.len(), 1);
     assert!(outside.join("b").exists());
@@ -227,12 +250,14 @@ fn paths_outside_the_roots_are_refused() {
 #[test]
 fn symbolic_links_are_never_followed() {
     use std::os::unix::fs::symlink;
+
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
     let outside = home.path().join("precious");
+
     write(&outside.join("big"), 200_000);
     write(&root.join("real/a"), 1000);
-    // A link at the top, a link inside an item, and a root that is a link.
+
     symlink(&outside, root.join("top-link")).unwrap();
     symlink(&outside, root.join("real/inner-link")).unwrap();
     let linked_root = home.path().join("linked-root");
@@ -254,7 +279,9 @@ fn symbolic_links_are_never_followed() {
             vec![linked_root.clone()],
         ),
     ]);
+
     assert_eq!(found.categories.len(), 1, "a linked root is not scanned");
+
     let items = &found.categories[0].items;
     assert_eq!(items.len(), 1, "a link at the top is not listed");
     assert!(
@@ -263,15 +290,14 @@ fn symbolic_links_are_never_followed() {
         items[0].size
     );
 
-    // Cleaning removes the inner link, never what it points to.
     let outcome = run(&found, &no_trash);
     assert!(outcome.failures.is_empty(), "{:?}", outcome.failures);
     assert!(outside.join("big").exists());
     assert!(root.join("top-link").exists());
 
-    // A link put in an item's place, or a linked root, is refused.
     found.categories[0].items[0].path = root.join("top-link");
     assert_eq!(run(&found, &no_trash).removed, 0);
+
     assert!(check_inside(&linked_root.join("big"), std::slice::from_ref(&linked_root)).is_err());
     assert!(outside.join("big").exists());
 }
@@ -280,14 +306,18 @@ fn symbolic_links_are_never_followed() {
 #[test]
 fn an_unreadable_folder_is_reported_and_skipped() {
     use std::os::unix::fs::PermissionsExt as _;
+
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
+
     write(&root.join("open/a"), 4000);
     write(&root.join("locked/inside/b"), 4000);
     write(&root.join("locked/readable"), 4000);
+
     let locked = root.join("locked/inside");
     let closed_root = home.path().join("closed");
     fs::create_dir(&closed_root).unwrap();
+
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     fs::set_permissions(&closed_root, fs::Permissions::from_mode(0o000)).unwrap();
 
@@ -307,6 +337,7 @@ fn an_unreadable_folder_is_reported_and_skipped() {
             vec![closed_root.clone()],
         ),
     ]);
+
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(&closed_root, fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -325,10 +356,13 @@ fn the_downloads_filter_keeps_old_installers_only() {
     let home = tempfile::tempdir().unwrap();
     let downloads = home.path().join("Downloads");
     let old = SystemTime::now() - Duration::from_secs(40 * 86_400);
+
     for name in ["old.dmg", "old.PKG", "old.pdf", "new.zip"] {
         write(&downloads.join(name), 2000);
     }
+
     fs::create_dir(downloads.join("folder.zip")).unwrap();
+
     for name in ["old.dmg", "old.PKG", "old.pdf"] {
         fs::File::options()
             .write(true)
@@ -337,23 +371,24 @@ fn the_downloads_filter_keeps_old_installers_only() {
             .set_modified(old)
             .unwrap();
     }
+
     let rules: Vec<Rule> = catalog::macos(home.path())
         .into_iter()
-        .filter(|r| r.id == "old-downloads")
+        .filter(|rule| rule.id == "old-downloads")
         .collect();
+
     let found = scan::scan(rules);
+
     let mut names: Vec<_> = found.categories[0]
         .items
         .iter()
         .map(|item| {
-            item.path
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
+            let name = item.path.file_name().unwrap();
+            name.to_string_lossy().into_owned()
         })
         .collect();
     names.sort();
+
     assert_eq!(names, ["old.PKG", "old.dmg"]);
     assert!(found.categories[0].items.iter().all(|item| !item.selected));
 }
@@ -362,9 +397,11 @@ fn the_downloads_filter_keeps_old_installers_only() {
 fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
     let home = Path::new("/Users/someone");
     let rules = catalog::macos(home);
-    let caches = rules.iter().find(|r| r.id == "app-caches").unwrap();
+    let caches = rules.iter().find(|rule| rule.id == "app-caches").unwrap();
+
     for rule in &rules {
         assert!(!rule.roots.is_empty(), "{}", rule.id);
+
         for root in &rule.roots {
             assert!(
                 root.starts_with(home) && root != home,
@@ -372,7 +409,7 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
                 rule.id,
                 root.display()
             );
-            // A cache shown by another rule is left out of "App caches".
+
             if rule.id != "app-caches"
                 && let Ok(rest) = root.strip_prefix(&caches.roots[0])
             {
@@ -384,6 +421,7 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
                 );
             }
         }
+
         assert_eq!(
             rule.safety == Safety::Review,
             rule.action == Action::Trash || rule.id == "trash",
@@ -397,25 +435,26 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
 fn caches_that_do_not_come_back_start_unticked() {
     let home = tempfile::tempdir().unwrap();
     let caches = home.path().join("Library/Caches");
+
     for name in ["ms-playwright", "pypoetry", "com.example.app"] {
         write(&caches.join(name).join("blob"), 3000);
     }
+
     let rules: Vec<Rule> = catalog::macos(home.path())
         .into_iter()
-        .filter(|r| r.id == "app-caches")
+        .filter(|rule| rule.id == "app-caches")
         .collect();
+
     let found = scan::scan(rules);
+
     let ticks: Vec<(String, bool, bool)> = {
         let mut ticks: Vec<_> = found.categories[0]
             .items
             .iter()
             .map(|item| {
+                let name = item.path.file_name().unwrap();
                 (
-                    item.path
-                        .file_name()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
+                    name.to_string_lossy().into_owned(),
                     item.selected,
                     item.manual,
                 )
@@ -424,6 +463,7 @@ fn caches_that_do_not_come_back_start_unticked() {
         ticks.sort();
         ticks
     };
+
     assert_eq!(
         ticks,
         [
@@ -432,10 +472,10 @@ fn caches_that_do_not_come_back_start_unticked() {
             ("pypoetry".into(), false, true),
         ]
     );
-    // The list stays short: six names, each a direct child of the caches folder.
+
     let manual = catalog::macos(home.path())
         .into_iter()
-        .find(|r| r.id == "app-caches")
+        .find(|rule| rule.id == "app-caches")
         .unwrap()
         .manual;
     assert_eq!(manual.len(), 6);
@@ -446,12 +486,15 @@ fn caches_that_do_not_come_back_start_unticked() {
 fn hard_links_count_once_and_only_when_all_links_are_inside() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
+
     write(&root.join("both/a"), 50_000);
     fs::hard_link(root.join("both/a"), root.join("both/a-again")).unwrap();
     write(&root.join("shared/b"), 50_000);
+
     let outside = home.path().join("project");
     fs::create_dir_all(&outside).unwrap();
     fs::hard_link(root.join("shared/b"), outside.join("b")).unwrap();
+
     write(&root.join("shared/own"), 8_000);
 
     let found = scan::scan(vec![rule(
@@ -461,6 +504,7 @@ fn hard_links_count_once_and_only_when_all_links_are_inside() {
         Mode::Children,
         vec![root.clone()],
     )]);
+
     let size = |name: &str| {
         found.categories[0]
             .items
@@ -468,11 +512,13 @@ fn hard_links_count_once_and_only_when_all_links_are_inside() {
             .find(|item| item.path == root.join(name))
             .map(|item| item.size)
     };
+
     let both = size("both").unwrap();
     assert!(
         (50_000..60_000).contains(&both),
         "two links inside count once: {both}"
     );
+
     let shared = size("shared").unwrap();
     assert!(
         shared < 20_000,
@@ -484,23 +530,30 @@ fn hard_links_count_once_and_only_when_all_links_are_inside() {
 fn open_apps_caches_are_unticked_and_locked() {
     let home = tempfile::tempdir().unwrap();
     let caches = home.path().join("Library/Caches");
+
     write(&caches.join("com.example.open/blob"), 4000);
     write(&caches.join("com.example.closed/blob"), 4000);
+
     let rules: Vec<Rule> = catalog::macos(home.path())
         .into_iter()
-        .filter(|r| r.id == "app-caches")
+        .filter(|rule| rule.id == "app-caches")
         .collect();
+
     let mut found = scan::scan(rules);
     found.mark_in_use(&["com.example.open".to_string()].into_iter().collect());
+
     let category = &mut found.categories[0];
-    let open = |c: &swab_core::Category| {
-        c.items
+    let open = |category: &swab_core::Category| {
+        category
+            .items
             .iter()
-            .find(|i| i.path.ends_with("com.example.open"))
+            .find(|item| item.path.ends_with("com.example.open"))
             .unwrap()
             .clone()
     };
+
     assert!(open(category).in_use && !open(category).selected);
+
     category.set_all(true);
     assert!(
         !open(category).selected,
@@ -511,11 +564,12 @@ fn open_apps_caches_are_unticked_and_locked() {
         Some(true),
         "the open app does not count as unticked"
     );
-    // Even ticked by hand, an item in use is not cleaned.
+
     category
         .items
         .iter_mut()
         .for_each(|item| item.selected = true);
+
     let outcome = run(&found, &no_trash);
     assert_eq!(outcome.removed, 1);
     assert!(caches.join("com.example.open/blob").exists());
@@ -526,9 +580,11 @@ fn open_apps_caches_are_unticked_and_locked() {
 fn a_stopped_clean_up_leaves_what_it_did_not_reach() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("cache");
+
     for i in 0..5 {
         write(&root.join(format!("item{i}/a")), 4000 + i * 4096);
     }
+
     let found = scan::scan(vec![rule(
         "c",
         Safety::Safe,
@@ -536,6 +592,7 @@ fn a_stopped_clean_up_leaves_what_it_did_not_reach() {
         Mode::Children,
         vec![root.clone()],
     )]);
+
     let stop = AtomicBool::new(false);
     let mut seen = Vec::new();
     let outcome = clean_with(&found, &no_trash, &stop, &mut |progress| {
@@ -544,9 +601,10 @@ fn a_stopped_clean_up_leaves_what_it_did_not_reach() {
             stop.store(true, Ordering::Relaxed);
         }
     });
+
     assert!(outcome.stopped);
     assert_eq!(seen, [(0, 5), (1, 5), (2, 5)]);
-    // Stop came while the third item was announced, before it was removed: it stays, with the next two.
+
     assert_eq!(outcome.removed, 2);
     assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
 }
@@ -554,6 +612,7 @@ fn a_stopped_clean_up_leaves_what_it_did_not_reach() {
 #[test]
 fn the_parallel_scan_finds_what_one_thread_finds_and_reports_categories_in_order() {
     let home = tempfile::tempdir().unwrap();
+
     for (dir, n) in [("a", 7), ("b", 3)] {
         for i in 0..n {
             write(
@@ -562,6 +621,7 @@ fn the_parallel_scan_finds_what_one_thread_finds_and_reports_categories_in_order
             );
         }
     }
+
     let rules = || {
         vec![
             rule(
@@ -580,30 +640,35 @@ fn the_parallel_scan_finds_what_one_thread_finds_and_reports_categories_in_order
             ),
         ]
     };
+
     let sizes = |scan: &swab_core::Scan| {
         scan.categories
             .iter()
-            .map(|c| {
-                c.items
+            .map(|category| {
+                category
+                    .items
                     .iter()
-                    .map(|i| (i.path.clone(), i.size))
+                    .map(|item| (item.path.clone(), item.size))
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>()
     };
+
     let one = scan::scan_with(rules(), 1, &|_| {});
+
     let order = std::sync::Mutex::new(Vec::new());
-    let looked = std::sync::atomic::AtomicUsize::new(0);
+    let folders_read = std::sync::atomic::AtomicUsize::new(0);
     let three = scan::scan_with(rules(), 3, &|event| match event {
         scan::Event::Category(category) => order.lock().unwrap().push(category.rule.id),
         scan::Event::Looking(_) => {
-            looked.fetch_add(1, Ordering::Relaxed);
+            folders_read.fetch_add(1, Ordering::Relaxed);
         }
     });
+
     assert_eq!(sizes(&one), sizes(&three));
     assert_eq!(*order.lock().unwrap(), ["a", "b"]);
-    // Each folder read is reported: the ten items and their content.
-    assert!(looked.load(Ordering::Relaxed) >= 10);
+
+    assert!(folders_read.load(Ordering::Relaxed) >= 10);
 }
 
 #[cfg(target_os = "macos")]
@@ -611,15 +676,18 @@ fn the_parallel_scan_finds_what_one_thread_finds_and_reports_categories_in_order
 fn a_cloned_file_counts_only_what_it_holds_alone() {
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join("store");
+
     write(&store.join("pkg/big"), 200_000);
     write(&store.join("pkg/own"), 40_000);
-    // `fs::copy` clones on APFS: the project and the store then share the blocks of `big`.
+
     fs::create_dir_all(home.path().join("project")).unwrap();
     fs::copy(store.join("pkg/big"), home.path().join("project/big")).unwrap();
+
     if swab_core::scan::private_bytes(&store.join("pkg/big")) != Some(0) {
         eprintln!("this volume did not clone the copy: nothing to check");
         return;
     }
+
     let mut cloning = rule(
         "p",
         Safety::Safe,
@@ -628,10 +696,60 @@ fn a_cloned_file_counts_only_what_it_holds_alone() {
         vec![store.clone()],
     );
     cloning.clones = true;
+
     let found = scan::scan(vec![cloning]);
+
     let size = found.categories[0].items[0].size;
     assert!(
         (40_000..60_000).contains(&size),
         "only `own` comes back: {size}"
+    );
+}
+
+#[test]
+fn only_developer_downloads_count_clones_by_their_own_bytes() {
+    let rules = catalog::macos(Path::new("/Users/someone"));
+
+    let counting_clones: Vec<&str> = rules
+        .iter()
+        .filter(|rule| rule.clones)
+        .map(|rule| rule.id)
+        .collect();
+
+    assert_eq!(counting_clones, ["package-caches"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_cloned_pnpm_store_frees_nothing_in_the_real_catalogue() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join("Library/pnpm/store/v3/files/00");
+    write(&store.join("package"), 300_000);
+
+    let project = home.path().join("project/node_modules");
+    fs::create_dir_all(&project).unwrap();
+    fs::copy(store.join("package"), project.join("package")).unwrap();
+
+    let cloned = swab_core::scan::private_bytes(&store.join("package")) == Some(0);
+    if !cloned {
+        eprintln!("this volume did not clone the copy: nothing to check");
+        return;
+    }
+
+    let rules: Vec<Rule> = catalog::macos(home.path())
+        .into_iter()
+        .filter(|rule| rule.id == "package-caches")
+        .collect();
+    let found = scan::scan(rules);
+
+    let store_size = found
+        .categories
+        .iter()
+        .flat_map(|category| &category.items)
+        .find(|item| item.label == Some("pnpm"))
+        .map_or(0, |item| item.size);
+    assert!(
+        store_size < 50_000,
+        "a cloned store frees nothing: {store_size}"
     );
 }
