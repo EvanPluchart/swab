@@ -39,6 +39,8 @@ pub struct Startup {
     pub expand: Option<String>,
     /// Follow the system's light or dark appearance (off when one is pinned for a capture).
     pub follow_system: bool,
+    /// Open the confirmation once scanned, in a run that cannot clean (for its capture).
+    pub preview_confirmation: bool,
 }
 
 impl Default for Startup {
@@ -47,6 +49,7 @@ impl Default for Startup {
             scan: false,
             expand: None,
             follow_system: true,
+            preview_confirmation: false,
         }
     }
 }
@@ -67,6 +70,10 @@ pub struct Swab {
     note: Option<SharedString>,
     task: Option<Task<()>>,
     expand: Option<String>,
+    /// Set by [`Startup::preview_confirmation`]: [`Swab::clean`] does nothing.
+    preview_only: bool,
+    /// The confirmation waits for the scan, then opens once.
+    confirm_when_scanned: bool,
     _appearance: Option<Subscription>,
 }
 
@@ -91,6 +98,8 @@ impl Swab {
             note: None,
             task: None,
             expand: startup.expand,
+            preview_only: startup.preview_confirmation,
+            confirm_when_scanned: startup.preview_confirmation,
             _appearance: appearance,
         };
         if startup.scan {
@@ -150,22 +159,48 @@ impl Swab {
         let total = format::bytes(scan.selected_size());
         let description = cleanup_summary(deleted, trashed);
         let this = cx.entity().downgrade();
+        // Cancel is the default: Return and Escape both close the dialog and clean nothing. Only a
+        // click on "Clean Up" cleans.
         window.open_alert_dialog(cx, move |alert, _, _| {
             let this = this.clone();
             alert
                 .title(SharedString::from(format!("Clean up {total}?")))
                 .description(SharedString::from(description.clone()))
-                .confirm()
-                .ok_text("Clean Up")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
-                    this.update(cx, |this, cx| this.clean(cx)).ok();
-                    true
-                })
+                .on_ok(|_, _, _| true)
+                .footer(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .justify_end()
+                        .child(
+                            div().debug_selector(|| "confirm-clean".into()).child(
+                                Button::new("confirm-clean")
+                                    .label("Clean Up")
+                                    .with_variant(ButtonVariant::Danger)
+                                    .outline()
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        this.update(cx, |this, cx| this.clean(cx)).ok();
+                                    }),
+                            ),
+                        )
+                        .child(
+                            Button::new("cancel-clean")
+                                .label("Cancel")
+                                .primary()
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        ),
+                )
         });
     }
 
     fn clean(&mut self, cx: &mut Context<Self>) {
+        // A preview run (the confirmation's capture) never cleans, whatever is clicked or typed.
+        if self.preview_only {
+            self.note = Some("Preview: nothing was cleaned.".into());
+            cx.notify();
+            return;
+        }
         let Some(scan) = self.scan.clone() else {
             return;
         };
@@ -198,6 +233,18 @@ impl Swab {
         {
             self.note = Some(format!("System Settings did not open: {error}.").into());
             cx.notify();
+        }
+    }
+
+    /// An empty box ticks everything; a mixed or ticked one unticks everything.
+    fn click_category_tick(&mut self, index: usize, cx: &mut Context<Self>) {
+        let ticked = self
+            .scan
+            .as_ref()
+            .and_then(|scan| scan.categories.get(index))
+            .map(Category::ticked);
+        if let Some(state) = ticked {
+            self.toggle_category(index, state == Some(false), cx);
         }
     }
 
@@ -452,17 +499,12 @@ impl Swab {
                 .mt(px(3.)),
             )
             .child(
-                div()
-                    .debug_selector(move || format!("category-tick-{index}"))
-                    .child(
-                        Checkbox::new(("category-tick", index))
-                            .checked(category.ticked() == Some(true))
-                            .disabled(category.items.is_empty())
-                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_category(index, *checked, cx)
-                            })),
-                    ),
+                tick_box(index, category.ticked(), category.items.is_empty(), cx).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.click_category_tick(index, cx)
+                    }),
+                ),
             )
             .child(
                 v_flex()
@@ -536,6 +578,13 @@ impl Swab {
 
 impl Render for Swab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.confirm_when_scanned && self.scan.is_some() && self.busy.is_none() {
+            self.confirm_when_scanned = false;
+            let this = cx.entity();
+            window.defer(cx, move |window, cx| {
+                this.update(cx, |this, cx| this.confirm_clean(window, cx))
+            });
+        }
         let theme = cx.theme();
         v_flex()
             .size_full()
@@ -546,6 +595,47 @@ impl Render for Swab {
             .child(self.body(cx))
             .child(self.footer(window, cx))
     }
+}
+
+/// A category's tick box with three states, drawn here since the kit's checkbox has no mixed one:
+/// empty (`Some(false)`), a dash (`None`, some items ticked) and a tick (`Some(true)`).
+fn tick_box(
+    index: usize,
+    state: Option<bool>,
+    disabled: bool,
+    cx: &Context<Swab>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let theme = cx.theme();
+    let (mark, name) = match state {
+        Some(true) => (Some(IconName::Check), "ticked"),
+        None => (Some(IconName::Minus), "mixed"),
+        Some(false) => (None, "empty"),
+    };
+    let filled = mark.is_some();
+    div()
+        .id(("category-tick", index))
+        .debug_selector(move || format!("category-tick-{index}"))
+        .flex_none()
+        .mt(px(2.))
+        .size(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(if filled { theme.primary } else { theme.input })
+        .when(filled, |this| this.bg(theme.primary))
+        .when(disabled, |this| this.opacity(0.5))
+        .cursor_pointer()
+        .children(mark.map(|mark| {
+            div()
+                .debug_selector(move || format!("category-tick-{index}-{name}"))
+                .child(
+                    Icon::new(mark)
+                        .xsmall()
+                        .text_color(theme.primary_foreground),
+                )
+        }))
 }
 
 /// A small label tinted with `color`, its text in `text` so it reads in both themes.
@@ -762,6 +852,184 @@ mod tests {
         );
         cx.run_until_parked();
         view.read_with(cx, |view, _| assert!(view.expanded.contains(&0)));
+    }
+
+    /// Which mark the category's tick box draws: "ticked", "mixed" or "empty".
+    fn drawn_mark(cx: &mut VisualTestContext) -> &'static str {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("category-tick-0").is_some(),
+            "the box is drawn"
+        );
+        match (
+            cx.debug_bounds("category-tick-0-ticked").is_some(),
+            cx.debug_bounds("category-tick-0-mixed").is_some(),
+        ) {
+            (true, false) => "ticked",
+            (false, true) => "mixed",
+            (false, false) => "empty",
+            _ => panic!("two marks at once"),
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_category_tick_shows_three_states_and_clicks_through_them(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let scan = Scan {
+            categories: vec![category(
+                Safety::Safe,
+                Action::Delete,
+                &[1_000, 2_000, 3_000],
+            )],
+        };
+        let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
+        let view = window.root(cx).unwrap();
+        let cx = &mut VisualTestContext::from_window(*window, cx);
+        let ticked = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, _| {
+                view.scan.as_ref().unwrap().categories[0].ticked()
+            })
+        };
+        assert_eq!(drawn_mark(cx), "ticked");
+
+        // Some ticked: a dash, never an empty box.
+        view.update(cx, |view, cx| view.toggle_item(0, 1, false, cx));
+        assert_eq!(ticked(cx), None);
+        assert_eq!(drawn_mark(cx), "mixed");
+
+        // A click on the dash unticks everything.
+        let center = cx.debug_bounds("category-tick-0").unwrap().center();
+        cx.simulate_click(center, gpui_kit::Modifiers::none());
+        assert_eq!(ticked(cx), Some(false));
+        assert_eq!(drawn_mark(cx), "empty");
+
+        // A click on the empty box ticks everything.
+        cx.simulate_click(center, gpui_kit::Modifiers::none());
+        assert_eq!(ticked(cx), Some(true));
+        assert_eq!(drawn_mark(cx), "ticked");
+        view.read_with(cx, |view, _| assert!(view.expanded.is_empty()));
+    }
+
+    /// The window as the app opens it, with the kit's root (dialogs need it).
+    fn open_with_root(
+        cx: &mut TestAppContext,
+        home: PathBuf,
+        startup: Startup,
+    ) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Swab>) {
+        cx.update(|cx| {
+            let options = gpui_kit::WindowOptions {
+                window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
+                    origin: gpui_kit::Point::default(),
+                    size: gpui_kit::size(px(760.), px(800.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Swab::new(Some(home), startup, window, cx))
+            })
+            .unwrap()
+        })
+    }
+
+    /// A temporary home with a cache and a log, both under Safe rules: nothing goes to the real Trash.
+    fn home_with_two_files() -> (tempfile::TempDir, Vec<PathBuf>) {
+        let home = tempfile::tempdir().unwrap();
+        let files = vec![
+            home.path().join("Library/Caches/app/blob"),
+            home.path().join("Library/Logs/app.log"),
+        ];
+        for file in &files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, vec![1u8; 50_000]).unwrap();
+        }
+        (home, files)
+    }
+
+    #[gpui_kit::test]
+    fn return_cancels_the_confirmation_and_only_the_button_cleans(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (home, files) = home_with_two_files();
+        let startup = Startup {
+            scan: true,
+            ..Startup::default()
+        };
+        let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+        let cx = &mut VisualTestContext::from_window(window, cx);
+        cx.run_until_parked();
+        let open = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| view.update(cx, |view, cx| view.confirm_clean(window, cx)));
+            cx.run_until_parked();
+            assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+        };
+
+        open(cx);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(
+            !cx.update(|window, cx| window.has_active_dialog(cx)),
+            "Return closed it"
+        );
+        assert!(
+            files.iter().all(|file| file.exists()),
+            "Return cleaned nothing"
+        );
+
+        open(cx);
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(
+            files.iter().all(|file| file.exists()),
+            "Escape cleaned nothing"
+        );
+
+        open(cx);
+        let button = cx
+            .debug_bounds("confirm-clean")
+            .expect("the Clean Up button is drawn");
+        cx.simulate_click(button.center(), gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+        assert!(
+            files.iter().all(|file| !file.exists()),
+            "the button cleaned"
+        );
+        view.read_with(cx, |view, _| {
+            assert!(
+                view.note
+                    .as_ref()
+                    .is_some_and(|note| note.starts_with("Freed "))
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_preview_opens_the_confirmation_and_cannot_clean(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (home, files) = home_with_two_files();
+        let startup = Startup {
+            scan: true,
+            preview_confirmation: true,
+            ..Startup::default()
+        };
+        let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+        let cx = &mut VisualTestContext::from_window(window, cx);
+        cx.run_until_parked();
+        assert!(
+            cx.update(|window, cx| window.has_active_dialog(cx)),
+            "it opened by itself"
+        );
+        let button = cx
+            .debug_bounds("confirm-clean")
+            .expect("the Clean Up button is drawn");
+        cx.simulate_click(button.center(), gpui_kit::Modifiers::none());
+        cx.run_until_parked();
+        assert!(
+            files.iter().all(|file| file.exists()),
+            "a preview never cleans"
+        );
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.note.as_deref(), Some("Preview: nothing was cleaned."));
+        });
     }
 
     #[test]

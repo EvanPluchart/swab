@@ -23,9 +23,12 @@ Access settings; Swab reads those folders once it has access and has been quit a
 A few caches do not come back by themselves (Playwright's and Puppeteer's browsers, Cypress, Electron,
 Poetry's virtual environments): they start unticked and their row says they must be reinstalled by hand.
 
-| Light | An expanded category |
-| --- | --- |
-| ![Light theme](docs/screenshots/v1-light.png) | ![An expanded category](docs/screenshots/v1-expanded-light.png) |
+| Light | An expanded category | The confirmation |
+| --- | --- | --- |
+| ![Light theme](docs/screenshots/v1-light.png) | ![An expanded category](docs/screenshots/v1-expanded-light.png) | ![The confirmation](docs/screenshots/v1-confirmation-light.png) |
+
+In the confirmation, Cancel is the default: Return and Escape close it and remove nothing; only a click on
+**Clean Up** cleans. A category's box shows a dash when only some of its items are ticked.
 
 ## What it cleans
 
@@ -52,7 +55,8 @@ cargo run --release -p swab        # run it
 cargo test                         # engine and window tests, on temporary folders only
 scripts/bundle-macos.sh            # dist/Swab.app, launched once to check it opens
 scripts/capture.sh out.png         # scan this Mac (read only) and capture the window;
-                                   # SWAB_APPEARANCE=light|dark, SWAB_EXPAND=<rule id>
+                                   # SWAB_APPEARANCE=light|dark, SWAB_EXPAND=<rule id>,
+                                   # SWAB_PREVIEW_CONFIRMATION=1 (a run that cannot clean)
 ```
 
 ## Licence

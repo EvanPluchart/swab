@@ -64,8 +64,7 @@ with a stand-in.
 
 - **Caches that do not regenerate**: `ms-playwright`, `ms-playwright-go`, `Cypress`, `pypoetry`, `electron`
   and `puppeteer` under `~/Library/Caches` start unticked and say "Reinstalled by hand if removed"
-  (`Rule::manual`). A partly ticked category shows "N of M ticked" under its size, since the kit's
-  checkbox has no mixed state.
+  (`Rule::manual`). A partly ticked category shows "N of M ticked" under its size.
 - **Full Disk Access**: each skipped-folder warning has an "Open Privacy Settings" button
   (`x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`) and says to quit and reopen
   Swab afterwards. A run from a terminal inherits the terminal's access instead.
@@ -77,3 +76,16 @@ with a stand-in.
   `scripts/bundle-macos.sh` renders it with AppKit (`scripts/render-icon.swift`) and `iconutil`; the
   `.icns` is a build product, not committed.
 - **The window opens 760 × 800** so an expanded category fits under the list's first rows.
+
+## D-007 — Third round: the mixed tick and the confirmation
+
+- **A category's box has three states**, drawn by Swab (`tick_box` in `view.rs`) since the kit's checkbox
+  has none: empty, a dash when some items are ticked, a tick. A click on the empty box ticks everything; a
+  click on a dash or a tick unticks everything. Before, a partly ticked category showed an empty box while
+  its items were about to be deleted.
+- **Cancel is the confirmation's default.** The kit binds Return to the dialog's OK action, which cleaned:
+  a test proved Return would have deleted the ticked items. The dialog now has its own footer: Cancel
+  (primary, rightmost) and Clean Up (danger, outline); OK and Return close it like Cancel, and only a click
+  on Clean Up cleans.
+- **`SWAB_PREVIEW_CONFIRMATION=1`** opens the confirmation once scanned, for its capture, in a run whose
+  `clean()` refuses to do anything ("Preview: nothing was cleaned."), whatever is clicked or typed.

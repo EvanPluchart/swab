@@ -42,6 +42,9 @@ fn main() {
                 // SWAB_EXPAND=<rule id> opens that category once scanned; captures use it.
                 expand: std::env::var("SWAB_EXPAND").ok(),
                 follow_system: pinned.is_none(),
+                // SWAB_PREVIEW_CONFIRMATION=1 opens the confirmation once scanned, in a run that
+                // cannot clean; its capture uses it.
+                preview_confirmation: std::env::var_os("SWAB_PREVIEW_CONFIRMATION").is_some(),
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title("Swab");
