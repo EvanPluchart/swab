@@ -94,7 +94,7 @@ kbd { font: 600 max(12px, 0.82em)/1 -apple-system, BlinkMacSystemFont, system-ui
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 10px 20px; border-radius: 12px;
-  font: 600 16px/1.2 inherit; font-family: inherit; text-decoration: none; text-align: center;
+  font-family: inherit; font-weight: 600; font-size: 16px; line-height: 1.2; text-decoration: none; text-align: center;
   border: 1px solid transparent; cursor: pointer;
   transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), background 0.2s;
 }
@@ -151,7 +151,7 @@ kbd { font: 600 max(12px, 0.82em)/1 -apple-system, BlinkMacSystemFont, system-ui
 .mb-item { opacity: 0.9; white-space: nowrap; }
 .mb-swab {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px;
-  border: 0; background: transparent; color: inherit; font: 500 13.5px/1 inherit; font-family: inherit; cursor: pointer;
+  border: 0; background: transparent; color: inherit; font-family: inherit; font-weight: 500; font-size: 13.5px; line-height: 1; cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
 .mb-swab .glyph { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; }
@@ -224,7 +224,7 @@ kbd { font: 600 max(12px, 0.82em)/1 -apple-system, BlinkMacSystemFont, system-ui
 
 .pbtn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 14px;
-  border-radius: 9px; border: 1px solid transparent; font: 600 14px/1.2 inherit; font-family: inherit; cursor: pointer; color: inherit; background: var(--p-row);
+  border-radius: 9px; border: 1px solid transparent; font-family: inherit; font-weight: 600; font-size: 14px; line-height: 1.2; cursor: pointer; color: inherit; background: var(--p-row);
 }
 .pbtn kbd { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.3); color: inherit; }
 .pbtn-primary { background: var(--grad); color: #fff; }
@@ -257,7 +257,7 @@ kbd { font: 600 max(12px, 0.82em)/1 -apple-system, BlinkMacSystemFont, system-ui
 .r-lock { width: 15px; height: 15px; fill: none; stroke: var(--amber); stroke-width: 2; }
 
 .top-apps .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--p-row); margin-left: auto; }
-.top-apps .seg button { border: 0; background: none; color: var(--p-muted); font: 600 12px/1 inherit; font-family: inherit; padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+.top-apps .seg button { border: 0; background: none; color: var(--p-muted); font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1; padding: 5px 10px; border-radius: 6px; cursor: pointer; }
 .top-apps .seg button[aria-pressed="true"] { background: var(--p-bg); color: var(--p-fg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
 .sec-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; color: var(--p-muted); margin-bottom: 6px; }
 .app-rows { list-style: none; margin: 0; padding: 0; }
@@ -269,7 +269,7 @@ kbd { font: 600 max(12px, 0.82em)/1 -apple-system, BlinkMacSystemFont, system-ui
 
 .p-foot { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--p-hair); font-size: 12.5px; color: var(--p-muted); flex-wrap: wrap; }
 .p-foot .grow { flex: 1; }
-.linkbtn { border: 0; background: none; color: var(--p-fg); font: 500 12.5px/1 inherit; font-family: inherit; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; padding: 4px; border-radius: 6px; }
+.linkbtn { border: 0; background: none; color: var(--p-fg); font-family: inherit; font-weight: 500; font-size: 12.5px; line-height: 1; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; padding: 4px; border-radius: 6px; }
 .linkbtn kbd { font-size: 12px; }
 .linkbtn[disabled] { opacity: 0.45; cursor: default; }
 
@@ -411,7 +411,7 @@ section { padding: clamp(56px, 9vw, 104px) 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
-.linkbtn-page { border: 0; background: none; color: var(--teal); font: 600 14px/1 inherit; font-family: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
+.linkbtn-page { border: 0; background: none; color: var(--teal); font-family: inherit; font-weight: 600; font-size: 14px; line-height: 1; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
 .linkbtn-page[hidden] { display: none; }
 @media (max-width: 400px) { .row { gap: 0 8px; padding: 7px 4px; } .r-meter { width: 48px; } .p-sec { padding: 12px; } }
 html:not(.js) .hint { display: none; }
