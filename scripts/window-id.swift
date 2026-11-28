@@ -22,6 +22,8 @@ for window in windows {
     let bounds = window[kCGWindowBounds as String] as? [String: Double] ?? [:]
     let area = (bounds["Width"] ?? 0) * (bounds["Height"] ?? 0)
     let onScreen = (window[kCGWindowIsOnscreen as String] as? Bool) ?? false
+    // GPUI keeps hidden helper windows (one of 500 × 500 points beside the panel): never those.
+    guard onScreen else { continue }
     let id = window[kCGWindowNumber as String] as? Int ?? 0
     let rank = (onScreen ? 1 : 0, area)
     if let current = best, current.rank >= rank { continue }

@@ -176,3 +176,51 @@ The French interface and "always keep" were not built in v2: A and B came first,
   it and refuses a binary whose strings name any of these variables.
 - **Readable names**: a bundle id has at least three parts, so `app.log` stays "App.log" (it read
   "Log").
+
+## D-015 — v3: a menu bar app, the owner's decision
+
+The owner asked for Swab to live in the menu bar with gauges, like the app he pointed to. This is his
+decision and it replaces D-001's "a window, no menu bar" (the supervising session's choice). The
+reading of "like that app" (what the panel holds, how it behaves) is the supervising session's; nothing
+of that app's drawing, words or colours is copied.
+
+- Swab's item: its own monochrome glyph (`assets/icons/menubar.svg`, a template image, so it follows
+  the bar's light or dark) and the free space beside it, read again once a minute.
+- No Dock icon: `ActivationPolicy::Accessory`, and `LSUIElement` in the bundle.
+- The panel is a GPUI pop-up window, transparent behind rounded corners, placed under the item and
+  kept inside the visible screen (`menubar::panel_bounds`, tested); right after launch, before the
+  menu bar has placed the item, it opens at the top right of the main screen.
+- It closes on Escape, on losing focus and on a second click of the item, except while the
+  confirmation is open or a clean-up runs. Closed, it has no window; the view and what it found are
+  kept, and a panel opened more than 5 minutes after the last scan scans again.
+- It opens at launch and when Swab is opened again from Finder while running (`on_reopen`). One
+  instance: macOS's LaunchServices does not start a second copy of a running bundle, so Swab adds no
+  lock of its own, which would also stop trial runs beside the owner's.
+- "Quit Swab" sits in the footer, with ⌘Q.
+
+## D-016 — Gauges and busy apps
+
+- **Memory and CPU come from `sysinfo` 0.31.4**, already in the lock through GPUI (so no new crate), with
+  `default-features = false, features = ["system"]`. It keeps that code free of `unsafe` in Swab; the
+  alternative was `host_statistics64` and `proc_pidinfo` through `libc`.
+- **GPU is the "Device Utilization %" the driver publishes in the IOKit registry**, read with
+  `/usr/sbin/ioreg -r -c IOAccelerator` while the panel is open (one short process every 2 s). Where no
+  driver publishes it, the gauge says "not reported". There is no public per-app GPU figure: none is
+  shown.
+- **Busy apps**: processes are summed per app bundle, the outermost `.app` in their executable's path,
+  so helpers count for their app; processes outside any app are left out. Five by memory or by CPU
+  (percent of one core, as Activity Monitor counts), read only: Swab quits nothing.
+- Gauges are sampled every 2 s while the panel shows, never while it is closed. The ring is Swab's: an
+  open three-quarter ring, teal then blue, amber and red as the load rises.
+- The menu bar item needs a target for its button: `setTarget:` and `setAction:` are `unsafe` in objc2,
+  as is the `init` of the target's class. They live in `menubar.rs` with their safety notes; the test
+  `the_target_answers_its_action` checks the class answers the selector it is given.
+- Capture builds have `SWAB_DEMO_GAUGES` (fixed gauges, Apple's apps, a plain Mac name), so committed
+  pictures show neither the owner's Mac name nor his apps, and `SWAB_PANEL_CLOSED` /
+  `SWAB_PANEL_PINNED` for the measurements. The bundle script now refuses any `SWAB_` name in the
+  shipped binary.
+
+## D-017 — Later, not now
+
+Launch at login, quitting an app from the list, uninstalling apps, an automatic mode and an AI agent are
+possible next steps; none is built.

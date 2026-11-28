@@ -42,3 +42,17 @@ A demonstration clean-up of 552 MB on a made-up home of real (not cloned) files:
 
 The `release-lto` profile (thin LTO, full strip) changed neither the first frame (116–173 ms warm) nor the
 scan; it is used for the bundle only, since it takes 2 min 18 s to build from scratch.
+
+## Waiting in the menu bar (v3)
+
+`scripts/idle-cost.sh closed|open 300`: the release build with the `capture` hooks, started on this Mac,
+left 10 s to settle, then 300 s measured: CPU time from `ps -o time=` at both ends, resident memory
+from `ps -o rss=` every 30 s.
+
+| Panel | CPU on average | Memory on average | Memory at most |
+| --- | --- | --- | --- |
+| Closed (`SWAB_PANEL_CLOSED=1`) | 0.033 % (0.10 s in 300 s) | 31 MB | 37 MB |
+| Open and kept open (`SWAB_PANEL_PINNED=1`) | 0.95 % (2.85 s in 300 s) | 72 MB | 96 MB |
+
+Closed, Swab has no window and only reads the free space once a minute. Open, the gauges and the busy
+apps are read every 2 s (one `ioreg` process each time for the GPU).

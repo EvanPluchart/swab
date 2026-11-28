@@ -19,8 +19,12 @@ commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 d
 ## Layout
 
 - `crates/swab-core`: `catalog` (rules per platform), `scan`, `clean`, `disk`, `format`.
-- `crates/swab`: `main.rs` (window, start-up variables), `view.rs` (the whole UI) and `view/tests.rs`,
-  `apps.rs` (app names and icons, open apps), `brand.rs` (colours, embedded icons).
+- `crates/swab`: `main.rs` (start-up, capture hooks), `panel.rs` (the menu bar panel: open, close,
+  place), `menubar.rs` (the menu bar item; its `unsafe` is there), `view.rs` (the whole UI) and
+  `view/tests.rs`, `gauges.rs` (memory, CPU, GPU, busy apps), `apps.rs` (app names and icons, open apps),
+  `brand.rs` (colours, embedded icons).
+- Trial runs put an item in the owner's menu bar: keep them short, stop each by its pid, and never touch
+  a Swab he started. `scripts/idle-cost.sh closed|open` measures what Swab costs while it waits.
 - Capture hooks exist only with the `capture` feature (off in the bundle; `scripts/capture.sh` and
   `scripts/timing.sh` turn it on). Captures on made-up data: `SWAB_HOME=<scratch folder>` with
   `scripts/capture.sh`, the folder copied with `cp -R`, not `cp -c`; demonstration

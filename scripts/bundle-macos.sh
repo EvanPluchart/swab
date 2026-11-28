@@ -75,13 +75,14 @@ if [ "${SWAB_SKIP_LAUNCH_CHECK:-}" != 1 ]; then
   trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$icons"' EXIT
   open -n "$app"
   window=
-  for _ in $(seq 30); do
+  # Often: the panel closes as soon as focus moves elsewhere, which is what it should do.
+  for _ in $(seq 150); do
+    sleep 0.2
     pid=
     for candidate in $(pgrep -f "^$exe" || true); do
       case "$before" in *" $candidate "*) ;; *) pid=$candidate ;; esac
     done
     if [ -n "$pid" ] && window=$("$helper" swab "$pid" 2>/dev/null); then break; fi
-    sleep 1
   done
   [ -n "$window" ] || { echo "launch check: no Swab window after 30 s" >&2; exit 1; }
   echo "launch check: pid $pid, window $window, binary $(ps -o comm= -p "$pid")"
