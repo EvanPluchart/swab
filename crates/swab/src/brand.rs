@@ -1,6 +1,3 @@
-//! Swab's look: the icon's teal-to-blue on the kit's neutral surfaces, and the few icons Swab
-//! embeds (from Lucide, ISC licence: `assets/icons/LICENSE-LUCIDE`).
-
 use std::borrow::Cow;
 
 use gpui_kit::component::{Theme, ThemeToken};
@@ -8,43 +5,27 @@ use gpui_kit::{
     App, AssetSource, Hsla, Result, SharedString, linear_color_stop, linear_gradient, rgb,
 };
 
-/// The kit's assets, plus Swab's icons under `swab/`.
 pub struct Assets;
 
+macro_rules! icon {
+    ($name:literal) => {
+        (
+            concat!("swab/", $name, ".svg"),
+            include_bytes!(concat!("../assets/icons/", $name, ".svg")),
+        )
+    };
+}
+
 const ICONS: [(&str, &[u8]); 9] = [
-    (
-        "swab/laptop.svg",
-        include_bytes!("../assets/icons/laptop.svg"),
-    ),
-    (
-        "swab/trash.svg",
-        include_bytes!("../assets/icons/trash.svg"),
-    ),
-    (
-        "swab/app-window.svg",
-        include_bytes!("../assets/icons/app-window.svg"),
-    ),
-    (
-        "swab/scroll-text.svg",
-        include_bytes!("../assets/icons/scroll-text.svg"),
-    ),
-    (
-        "swab/hammer.svg",
-        include_bytes!("../assets/icons/hammer.svg"),
-    ),
-    (
-        "swab/archive.svg",
-        include_bytes!("../assets/icons/archive.svg"),
-    ),
-    (
-        "swab/package.svg",
-        include_bytes!("../assets/icons/package.svg"),
-    ),
-    (
-        "swab/download.svg",
-        include_bytes!("../assets/icons/download.svg"),
-    ),
-    ("swab/file.svg", include_bytes!("../assets/icons/file.svg")),
+    icon!("laptop"),
+    icon!("trash"),
+    icon!("app-window"),
+    icon!("scroll-text"),
+    icon!("hammer"),
+    icon!("archive"),
+    icon!("package"),
+    icon!("download"),
+    icon!("file"),
 ];
 
 impl AssetSource for Assets {
@@ -62,11 +43,11 @@ impl AssetSource for Assets {
             .map(|(name, _)| SharedString::from(*name))
             .collect();
         found.extend(gpui_kit::assets::Assets.list(path)?);
+
         Ok(found)
     }
 }
 
-/// A category's icon and its tile's colour: one look per category, recognised before it is read.
 pub fn category_icon(rule_id: &str) -> (&'static str, Hsla) {
     let (icon, colour) = match rule_id {
         "trash" => ("swab/trash.svg", 0x8A94A6),
@@ -78,29 +59,26 @@ pub fn category_icon(rule_id: &str) -> (&'static str, Hsla) {
         "old-downloads" => ("swab/download.svg", 0xF07A3A),
         _ => ("swab/file.svg", 0x8A94A6),
     };
+
     (icon, rgb(colour).into())
 }
 
-/// The colour of what can be freed: the icon's teal.
 pub fn ready(dark: bool) -> Hsla {
     rgb(if dark { 0x2DD4AE } else { 0x0E9F82 }).into()
 }
 
-/// Warning text, dark enough to read on the light surface.
 pub fn caution(dark: bool) -> Hsla {
     rgb(if dark { 0xF2B84B } else { 0xA86200 }).into()
 }
 
-/// The icon's teal and blue, for the summary's tint.
 pub fn gradient_ends() -> (Hsla, Hsla) {
     (rgb(0x36D6B2).into(), rgb(0x145FD6).into())
 }
 
-/// Swab's blue for the primary action, focus and selection, in the current mode. Called after every
-/// change of light or dark, since the kit reloads its theme then.
 pub fn apply(cx: &mut App) {
     Theme::update(cx, |theme| {
         let dark = theme.is_dark();
+
         let (primary, hover, active) = if dark {
             (0x3D8BFF, 0x5A9CFF, 0x2F78E6)
         } else {
@@ -112,9 +90,12 @@ pub fn apply(cx: &mut App) {
         theme.primary_foreground = rgb(0xFFFFFF).into();
         theme.ring = rgb(primary).into();
         theme.progress_bar = rgb(primary).into();
-        // The main button wears the icon's gradient, deep enough for white text: (teal, blue) at
-        // rest, under the pointer and pressed.
-        let [rest, hover, pressed] = if dark {
+
+        let [
+            teal_to_blue_at_rest,
+            teal_to_blue_hovered,
+            teal_to_blue_pressed,
+        ] = if dark {
             [
                 (0x0F9E86, 0x2F78E6),
                 (0x0C8C76, 0x2A6CD0),
@@ -127,6 +108,7 @@ pub fn apply(cx: &mut App) {
                 (0x086A59, 0x1452A8),
             ]
         };
+
         let gradient = |(from, to): (u32, u32)| {
             ThemeToken::new(
                 rgb(to).into(),
@@ -137,11 +119,11 @@ pub fn apply(cx: &mut App) {
                 ),
             )
         };
-        theme.tokens.button_primary = gradient(rest);
-        theme.tokens.button_primary_hover = gradient(hover);
-        theme.tokens.button_primary_active = gradient(pressed);
+        theme.tokens.button_primary = gradient(teal_to_blue_at_rest);
+        theme.tokens.button_primary_hover = gradient(teal_to_blue_hovered);
+        theme.tokens.button_primary_active = gradient(teal_to_blue_pressed);
         theme.button_primary_foreground = rgb(0xFFFFFF).into();
-        // A dialog veils the whole window: nothing behind it looks usable.
+
         theme.overlay = if dark {
             gpui_kit::hsla(0., 0., 0., 0.55)
         } else {

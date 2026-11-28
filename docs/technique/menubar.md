@@ -4,8 +4,9 @@
 
 - **No menu bar item in GPUI.** Swab's is an `NSStatusItem` through objc2. Its button needs a target and
   an action: `setTarget:`, `setAction:` and the target class's `init` are `unsafe` in objc2, and live in
-  `menubar.rs` only. The target is kept as long as the item; a test checks the class answers the
-  selector it is given. Clicks reach GPUI through a `futures-channel` stream.
+  `menubar.rs` only. The target is kept as long as the item, and the item for the whole run: dropping
+  it takes it off the bar; a test checks the class answers the selector it is given. Clicks
+  reach GPUI through a `futures-channel` stream.
 - **The glyph** is a template image of 18 points (`assets/icons/menubar.svg`), so it follows the bar's
   light or dark. The free space beside it is read once a minute, panel open or not.
 - **The panel** is a `WindowKind::PopUp` window, transparent behind its rounded corners. It is placed

@@ -49,7 +49,6 @@ fn init(cx: &mut TestAppContext) {
     });
 }
 
-/// Lets the scan or the clean-up run, with the window's polling clock moving.
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..40 {
         cx.executor().advance_clock(POLL);
@@ -57,7 +56,6 @@ fn settle(cx: &mut VisualTestContext) {
     }
 }
 
-/// The window as the app opens it, with the kit's root (dialogs need it).
 fn open_with_root(
     cx: &mut TestAppContext,
     home: PathBuf,
@@ -78,7 +76,6 @@ fn open_with_root(
     })
 }
 
-/// A temporary home with a cache and a log, both under Safe rules: nothing goes to the real Trash.
 fn home_with_two_files() -> (tempfile::TempDir, Vec<PathBuf>) {
     let home = tempfile::tempdir().unwrap();
     let files = vec![
@@ -92,7 +89,6 @@ fn home_with_two_files() -> (tempfile::TempDir, Vec<PathBuf>) {
     (home, files)
 }
 
-/// No app is open, whatever runs on this Mac.
 fn nothing_open() -> Option<HashSet<String>> {
     Some(HashSet::new())
 }
@@ -100,6 +96,7 @@ fn nothing_open() -> Option<HashSet<String>> {
 #[gpui_kit::test]
 fn ticks_change_the_selected_total(cx: &mut TestAppContext) {
     init(cx);
+
     let scan = Scan {
         categories: vec![
             category(Safety::Safe, Action::Delete, &[2_000_000, 1_000_000]),
@@ -110,32 +107,38 @@ fn ticks_change_the_selected_total(cx: &mut TestAppContext) {
     let view = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(*window, cx);
     cx.run_until_parked();
+
     let total = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| {
             selected_text(view.scan.selected_count(), view.scan.selected_size())
         })
     };
     assert_eq!(total(cx), "2 items selected · 3.0 MB");
+
     view.update(cx, |view, cx| view.toggle_category(1, true, cx));
     assert_eq!(total(cx), "3 items selected · 8.0 MB");
+
     view.update(cx, |view, cx| view.toggle_item(0, 0, false, cx));
     assert_eq!(total(cx), "2 items selected · 6.0 MB");
+
     view.update(cx, |view, cx| view.toggle_category(0, false, cx));
     view.update(cx, |view, cx| view.toggle_category(1, false, cx));
     assert_eq!(total(cx), "Nothing selected");
-    // The window still draws with everything expanded and explained.
+
     view.update(cx, |view, cx| {
         view.toggle_expanded(0, cx);
         view.toggle_expanded(1, cx);
         view.toggle_info(0, cx);
     });
     cx.run_until_parked();
+
     assert!(cx.debug_bounds("info-text-0").is_some());
 }
 
 #[gpui_kit::test]
 fn a_click_on_a_category_tick_does_not_expand_it(cx: &mut TestAppContext) {
     init(cx);
+
     let scan = Scan {
         categories: vec![category(Safety::Review, Action::Trash, &[1_000, 2_000])],
     };
@@ -143,11 +146,13 @@ fn a_click_on_a_category_tick_does_not_expand_it(cx: &mut TestAppContext) {
     let view = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(*window, cx);
     cx.run_until_parked();
+
     let tick = cx
         .debug_bounds("category-tick-0")
         .expect("the tick is drawn");
     cx.simulate_click(tick.center(), gpui_kit::Modifiers::none());
     cx.run_until_parked();
+
     view.read_with(cx, |view, _| {
         assert_eq!(
             view.scan.categories[0].ticked(),
@@ -156,23 +161,25 @@ fn a_click_on_a_category_tick_does_not_expand_it(cx: &mut TestAppContext) {
         );
         assert!(view.expanded.is_empty(), "the click did not expand the row");
     });
-    // A click on the row itself, beside the tick, expands it.
+
     cx.simulate_click(
         tick.center() + gpui_kit::point(px(200.), px(0.)),
         gpui_kit::Modifiers::none(),
     );
     cx.run_until_parked();
+
     view.read_with(cx, |view, _| assert!(view.expanded.contains(&0)));
 }
 
-/// Which mark the category's tick box draws: "ticked", "mixed" or "empty".
 fn drawn_mark(cx: &mut VisualTestContext) -> &'static str {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+
     assert!(
         cx.debug_bounds("category-tick-0").is_some(),
         "the box is drawn"
     );
+
     match (
         cx.debug_bounds("category-tick-0-ticked").is_some(),
         cx.debug_bounds("category-tick-0-mixed").is_some(),
@@ -187,6 +194,7 @@ fn drawn_mark(cx: &mut VisualTestContext) -> &'static str {
 #[gpui_kit::test]
 fn the_category_tick_shows_three_states_and_clicks_through_them(cx: &mut TestAppContext) {
     init(cx);
+
     let scan = Scan {
         categories: vec![category(
             Safety::Safe,
@@ -197,22 +205,21 @@ fn the_category_tick_shows_three_states_and_clicks_through_them(cx: &mut TestApp
     let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
     let view = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(*window, cx);
+
     let ticked =
         |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.scan.categories[0].ticked());
     assert_eq!(drawn_mark(cx), "ticked");
 
-    // Some ticked: a dash, never an empty box.
     view.update(cx, |view, cx| view.toggle_item(0, 1, false, cx));
     assert_eq!(ticked(cx), None);
     assert_eq!(drawn_mark(cx), "mixed");
 
-    // A click on the dash unticks everything.
     let center = cx.debug_bounds("category-tick-0").unwrap().center();
+
     cx.simulate_click(center, gpui_kit::Modifiers::none());
     assert_eq!(ticked(cx), Some(false));
     assert_eq!(drawn_mark(cx), "empty");
 
-    // A click on the empty box ticks everything.
     cx.simulate_click(center, gpui_kit::Modifiers::none());
     assert_eq!(ticked(cx), Some(true));
     assert_eq!(drawn_mark(cx), "ticked");
@@ -222,6 +229,7 @@ fn the_category_tick_shows_three_states_and_clicks_through_them(cx: &mut TestApp
 #[gpui_kit::test]
 fn the_keyboard_moves_ticks_and_opens_rows(cx: &mut TestAppContext) {
     init(cx);
+
     let scan = Scan {
         categories: vec![
             category(Safety::Safe, Action::Delete, &[1_000, 2_000]),
@@ -232,6 +240,7 @@ fn the_keyboard_moves_ticks_and_opens_rows(cx: &mut TestAppContext) {
     let view = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(*window, cx);
     cx.run_until_parked();
+
     cx.simulate_keystrokes("down space");
     view.read_with(cx, |view, _| {
         assert_eq!(view.cursor, 1);
@@ -241,10 +250,12 @@ fn the_keyboard_moves_ticks_and_opens_rows(cx: &mut TestAppContext) {
             "Space ticked the second"
         );
     });
+
     cx.simulate_keystrokes("up right");
     view.read_with(cx, |view, _| {
         assert!(view.expanded.contains(&0), "→ opened the first")
     });
+
     cx.simulate_keystrokes("down space");
     view.read_with(cx, |view, _| {
         assert!(
@@ -252,6 +263,7 @@ fn the_keyboard_moves_ticks_and_opens_rows(cx: &mut TestAppContext) {
             "Space unticked the item"
         );
     });
+
     cx.simulate_keystrokes("left");
     view.read_with(cx, |view, _| {
         assert!(!view.expanded.contains(&0), "← closed it");
@@ -262,6 +274,7 @@ fn the_keyboard_moves_ticks_and_opens_rows(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn cmd_r_scans_again(cx: &mut TestAppContext) {
     init(cx);
+
     let (home, _) = home_with_two_files();
     let startup = Startup {
         running: nothing_open(),
@@ -270,16 +283,19 @@ fn cmd_r_scans_again(cx: &mut TestAppContext) {
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     std::fs::write(home.path().join("Library/Logs/new.log"), vec![1u8; 20_000]).unwrap();
+
     cx.simulate_keystrokes("cmd-r");
     view.read_with(cx, |view, _| assert!(matches!(view.phase, Phase::Scanning)));
     settle(cx);
+
     view.read_with(cx, |view, _| {
         let logs = view
             .scan
             .categories
             .iter()
-            .find(|c| c.rule.id == "logs")
+            .find(|category| category.rule.id == "logs")
             .unwrap();
         assert_eq!(logs.items.len(), 2, "the new log was found");
     });
@@ -288,6 +304,7 @@ fn cmd_r_scans_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAppContext) {
     init(cx);
+
     let (home, files) = home_with_two_files();
     let startup = Startup {
         running: nothing_open(),
@@ -296,6 +313,7 @@ fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAp
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     let ids = view.read_with(cx, |view, _| {
         assert!(
             matches!(view.phase, Phase::Ready),
@@ -304,13 +322,14 @@ fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAp
         view.scan
             .categories
             .iter()
-            .map(|c| c.rule.id)
+            .map(|category| category.rule.id)
             .collect::<Vec<_>>()
     });
     assert_eq!(ids, ["app-caches", "logs"]);
 
     view.update(cx, |view, cx| view.clean(cx));
     settle(cx);
+
     assert!(
         files.iter().all(|file| !file.exists()),
         "both files are gone"
@@ -319,13 +338,19 @@ fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAp
         home.path().join("Library/Caches").exists(),
         "the rules' folders stay"
     );
+
     view.read_with(cx, |view, _| {
         let Phase::Done(report) = &view.phase else {
             panic!("the result screen is shown");
         };
         assert!(report.deleted_bytes >= 100_000, "{}", report.deleted_bytes);
         assert!(report.failures.is_empty() && !report.stopped && report.trashed == 0);
-        let cleaned: Vec<_> = report.cleaned.iter().map(|c| (c.0, c.1, c.2)).collect();
+
+        let cleaned: Vec<_> = report
+            .cleaned
+            .iter()
+            .map(|&(id, name, items, _)| (id, name, items))
+            .collect();
         assert_eq!(
             cleaned,
             [
@@ -335,6 +360,7 @@ fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAp
         );
         assert!(report.free_before.is_some() && report.free_after.is_some());
     });
+
     assert!(
         cx.debug_bounds("result-categories").is_some(),
         "the result screen says what went, per category"
@@ -344,6 +370,7 @@ fn the_scan_starts_by_itself_and_cleaning_reports_what_was_freed(cx: &mut TestAp
 #[gpui_kit::test]
 fn an_open_apps_cache_is_locked_and_says_why(cx: &mut TestAppContext) {
     init(cx);
+
     let (home, files) = home_with_two_files();
     let startup = Startup {
         running: Some(["com.example.tool".to_string()].into_iter().collect()),
@@ -353,6 +380,7 @@ fn an_open_apps_cache_is_locked_and_says_why(cx: &mut TestAppContext) {
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     view.read_with(cx, |view, _| {
         let item = &view.scan.categories[0].items[0];
         assert!(item.in_use && !item.selected);
@@ -361,13 +389,12 @@ fn an_open_apps_cache_is_locked_and_says_why(cx: &mut TestAppContext) {
         cx.debug_bounds("status-0").is_some(),
         "its row says it is open"
     );
-    // Ticking the category leaves it alone, and the clean-up does not touch it.
+
     view.update(cx, |view, cx| {
         view.toggle_category(0, true, cx);
         view.toggle_item(0, 0, true, cx);
         view.clean(cx);
     });
-    // While it runs, progress names items as the list does.
     view.read_with(cx, |view, _| {
         let Phase::Cleaning(cleaning) = &view.phase else {
             panic!("cleaning");
@@ -378,6 +405,7 @@ fn an_open_apps_cache_is_locked_and_says_why(cx: &mut TestAppContext) {
         );
     });
     settle(cx);
+
     view.read_with(cx, |view, _| {
         let Phase::Done(report) = &view.phase else {
             panic!("done");
@@ -397,6 +425,7 @@ fn return_cancels_the_confirmation_and_only_a_click_or_cmd_backspace_cleans(
     cx: &mut TestAppContext,
 ) {
     init(cx);
+
     let (home, files) = home_with_two_files();
     let startup = Startup {
         running: nothing_open(),
@@ -405,6 +434,7 @@ fn return_cancels_the_confirmation_and_only_a_click_or_cmd_backspace_cleans(
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     let open = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| view.update(cx, |view, cx| view.confirm_clean(window, cx)));
         cx.run_until_parked();
@@ -412,8 +442,10 @@ fn return_cancels_the_confirmation_and_only_a_click_or_cmd_backspace_cleans(
     };
 
     open(cx);
+
     cx.simulate_keystrokes("enter");
     settle(cx);
+
     assert!(
         !cx.update(|window, cx| window.has_active_dialog(cx)),
         "Return closed it"
@@ -424,22 +456,26 @@ fn return_cancels_the_confirmation_and_only_a_click_or_cmd_backspace_cleans(
     );
 
     open(cx);
+
     cx.simulate_keystrokes("escape");
     settle(cx);
+
     assert!(
         files.iter().all(|file| file.exists()),
         "Escape cleaned nothing"
     );
 
     open(cx);
-    // A fresh frame: the dialog has finished sliding in.
+
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+
     let button = cx
         .debug_bounds("confirm-clean")
         .expect("the Clean Up button is drawn");
     cx.simulate_click(button.center(), gpui_kit::Modifiers::none());
     settle(cx);
+
     assert!(
         files.iter().all(|file| !file.exists()),
         "the button cleaned"
@@ -449,6 +485,7 @@ fn return_cancels_the_confirmation_and_only_a_click_or_cmd_backspace_cleans(
 #[gpui_kit::test]
 fn cmd_backspace_opens_the_confirmation_then_confirms_it(cx: &mut TestAppContext) {
     init(cx);
+
     let (home, files) = home_with_two_files();
     let startup = Startup {
         running: nothing_open(),
@@ -457,21 +494,26 @@ fn cmd_backspace_opens_the_confirmation_then_confirms_it(cx: &mut TestAppContext
     let (window, _view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     cx.simulate_keystrokes("cmd-backspace");
     cx.run_until_parked();
+
     assert!(
         cx.update(|window, cx| window.has_active_dialog(cx)),
         "⌘⌫ asked first"
     );
     assert!(files.iter().all(|file| file.exists()));
+
     cx.simulate_keystrokes("cmd-backspace");
     settle(cx);
+
     assert!(files.iter().all(|file| !file.exists()), "⌘⌫ again cleaned");
 }
 
 #[gpui_kit::test]
 fn a_preview_opens_the_confirmation_and_cannot_clean(cx: &mut TestAppContext) {
     init(cx);
+
     let (home, files) = home_with_two_files();
     let startup = Startup {
         preview_confirmation: true,
@@ -481,18 +523,21 @@ fn a_preview_opens_the_confirmation_and_cannot_clean(cx: &mut TestAppContext) {
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     assert!(
         cx.update(|window, cx| window.has_active_dialog(cx)),
         "it opened by itself"
     );
-    // A fresh frame: the dialog has finished sliding in.
+
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+
     let button = cx
         .debug_bounds("confirm-clean")
         .expect("the Clean Up button is drawn");
     cx.simulate_click(button.center(), gpui_kit::Modifiers::none());
     settle(cx);
+
     assert!(
         files.iter().all(|file| file.exists()),
         "a preview never cleans"
@@ -505,7 +550,9 @@ fn a_preview_opens_the_confirmation_and_cannot_clean(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_access_banner_shows_once_for_every_hidden_folder(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
+
     init(cx);
+
     let (home, _) = home_with_two_files();
     let trash = home.path().join(".Trash");
     let logs = home.path().join("Library/Logs/private");
@@ -520,6 +567,7 @@ fn the_access_banner_shows_once_for_every_hidden_folder(cx: &mut TestAppContext)
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     for folder in [&trash, &logs] {
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -529,24 +577,27 @@ fn the_access_banner_shows_once_for_every_hidden_folder(cx: &mut TestAppContext)
         cx.debug_bounds("access-steps").is_none(),
         "folded to one line"
     );
+
     view.update(cx, |view, cx| {
         view.banner_open = true;
         cx.notify();
     });
     cx.run_until_parked();
+
     assert!(
         cx.debug_bounds("access-steps").is_some(),
         "it opens on the steps"
     );
-    // Put aside, it stays aside for this run, even after another scan.
     let dismiss = cx
         .debug_bounds("access-dismiss")
         .expect("it can be put aside");
     cx.simulate_click(dismiss.center(), gpui_kit::Modifiers::none());
     cx.simulate_keystrokes("cmd-r");
     settle(cx);
+
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+
     assert!(cx.debug_bounds("access-banner").is_none());
 }
 
@@ -580,6 +631,7 @@ fn the_confirmation_says_what_is_permanent() {
 #[gpui_kit::test]
 fn an_expanded_category_of_thousands_of_items_draws_only_what_shows(cx: &mut TestAppContext) {
     init(cx);
+
     let sizes: Vec<u64> = (0..5_000).map(|i| 1_000 + i).collect();
     let scan = Scan {
         categories: vec![category(Safety::Safe, Action::Delete, &sizes)],
@@ -587,6 +639,7 @@ fn an_expanded_category_of_thousands_of_items_draws_only_what_shows(cx: &mut Tes
     let window = cx.add_window(|window, cx| Swab::with_scan(scan, window, cx));
     let view = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(*window, cx);
+
     view.update(cx, |view, cx| view.toggle_expanded(0, cx));
     let start = std::time::Instant::now();
     for _ in 0..10 {
@@ -594,24 +647,25 @@ fn an_expanded_category_of_thousands_of_items_draws_only_what_shows(cx: &mut Tes
         cx.run_until_parked();
     }
     let per_frame = start.elapsed() / 10;
-    // A debug build on a busy machine: a frame of 5,000 rows drawn in full would take far longer.
     assert!(
         per_frame < std::time::Duration::from_millis(60),
         "{per_frame:?} per frame"
     );
-    // Walking to the last row with the keyboard keeps working.
+
     view.update(cx, |view, cx| {
         for _ in 0..5_000 {
             view.move_cursor(1, cx);
         }
     });
     cx.run_until_parked();
+
     view.read_with(cx, |view, _| assert_eq!(view.cursor, 5_000));
 }
 
 #[gpui_kit::test]
 fn the_gauges_sample_while_shown_and_stop_once_closed(cx: &mut TestAppContext) {
     init(cx);
+
     let (home, _) = home_with_two_files();
     let startup = Startup {
         running: nothing_open(),
@@ -621,21 +675,23 @@ fn the_gauges_sample_while_shown_and_stop_once_closed(cx: &mut TestAppContext) {
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     view.read_with(cx, |view, _| {
         let reading = view.reading.as_ref().expect("sampled while shown");
-        assert!(reading.memory > 0.);
+        assert!(reading.memory_percent > 0.);
         assert!(view.sampling.is_some());
     });
+
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+
     assert!(cx.debug_bounds("gauges").is_some());
     assert!(cx.debug_bounds("busy-apps").is_some());
-    // The busy apps scroll with the categories, after them; the header stays put.
     view.read_with(cx, |view, _| {
         assert_eq!(view.rows.last(), Some(&Row::Busy));
         assert!(matches!(view.rows.first(), Some(Row::Category(_))));
     });
-    // Closed: the sampling stops, and nothing samples until it is shown again.
+
     view.update(cx, |view, _| view.detach());
     view.read_with(cx, |view, _| assert!(view.sampling.is_none()));
 }
@@ -643,7 +699,9 @@ fn the_gauges_sample_while_shown_and_stop_once_closed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_banner_scrolls_first_and_the_scan_names_where_it_looks(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
+
     init(cx);
+
     let (home, _) = home_with_two_files();
     let trash = home.path().join(".Trash");
     std::fs::create_dir_all(&trash).unwrap();
@@ -655,6 +713,7 @@ fn the_banner_scrolls_first_and_the_scan_names_where_it_looks(cx: &mut TestAppCo
     let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
     let cx = &mut VisualTestContext::from_window(window, cx);
     settle(cx);
+
     std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o755)).unwrap();
     view.read_with(cx, |view, _| {
         assert_eq!(
@@ -662,7 +721,6 @@ fn the_banner_scrolls_first_and_the_scan_names_where_it_looks(cx: &mut TestAppCo
             Some(&Row::Banner),
             "the banner scrolls with the list"
         );
-        // While scanning, a folder is named by its category, never by its path.
         let deep = home.path().join("Library/Caches/com.example.tool/a/b/c");
         assert_eq!(view.place_of(&deep), Some("App temporary files"));
         assert_eq!(view.place_of(Path::new("/elsewhere")), None);

@@ -1,11 +1,6 @@
-//! Swab's item in the menu bar: its glyph (a template image, so it follows the bar), the free space
-//! beside it, and a click that reaches the window side through a channel.
-//!
-//! The button's target and action are `unsafe` in objc2: they are set once, in [`MenuBarItem::install`],
-//! for a target this module defines and keeps alive (docs/DECISIONS.md D-016).
 #![expect(
     unsafe_code,
-    reason = "NSControl's setTarget:/setAction: and an NSObject subclass's init have no safe binding"
+    reason = "objc2 has no safe setTarget:, setAction: or init"
 )]
 
 use gpui_kit::{Bounds, Pixels, point, px, size};
@@ -24,10 +19,10 @@ mod macos {
     use objc2_app_kit::{NSCellImagePosition, NSImage, NSScreen, NSStatusBar, NSStatusItem};
     use objc2_foundation::{NSData, NSSize, NSString};
 
-    /// The glyph, drawn for 18 points.
     const GLYPH: &[u8] = include_bytes!("../assets/icons/menubar.svg");
+    const GLYPH_POINTS: f64 = 18.0;
+    const VARIABLE_STATUS_ITEM_LENGTH: f64 = -1.0;
 
-    /// What the target holds: where clicks go.
     pub struct Ivars {
         clicks: UnboundedSender<()>,
     }
@@ -41,7 +36,6 @@ mod macos {
         pub struct Target;
 
         impl Target {
-            /// The button's action: one message per click.
             #[unsafe(method(click:))]
             fn click(&self, _sender: Option<&AnyObject>) {
                 let _ = self.ivars().clicks.unbounded_send(());
@@ -52,12 +46,12 @@ mod macos {
     impl Target {
         fn new(mtm: MainThreadMarker, clicks: UnboundedSender<()>) -> Retained<Self> {
             let this = Self::alloc(mtm).set_ivars(Ivars { clicks });
+
             // SAFETY: NSObject's designated initialiser, called once on a freshly allocated object.
             unsafe { msg_send![super(this), init] }
         }
     }
 
-    /// The item, kept for as long as Swab runs (dropping it removes it from the bar).
     pub struct MenuBarItem {
         item: Retained<NSStatusItem>,
         _target: Retained<Target>,
@@ -65,17 +59,18 @@ mod macos {
     }
 
     impl MenuBarItem {
-        /// Puts Swab's item in the menu bar; each click is sent to `clicks`. `None` off the main thread.
         pub fn install(clicks: UnboundedSender<()>) -> Option<Self> {
             let mtm = MainThreadMarker::new()?;
-            // NSVariableStatusItemLength: the item is as wide as its glyph and title.
-            let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
+            let item =
+                NSStatusBar::systemStatusBar().statusItemWithLength(VARIABLE_STATUS_ITEM_LENGTH);
             let button = item.button(mtm)?;
+
             let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(GLYPH))?;
             image.setTemplate(true);
-            image.setSize(NSSize::new(18.0, 18.0));
+            image.setSize(NSSize::new(GLYPH_POINTS, GLYPH_POINTS));
             button.setImage(Some(&image));
             button.setImagePosition(NSCellImagePosition::ImageLeading);
+
             let target = Target::new(mtm, clicks);
             // SAFETY: `target` is a `Target`, which answers `click:` (test `the_target_answers_its_action`),
             // and it lives as long as the button: both are kept in the returned value.
@@ -83,6 +78,7 @@ mod macos {
                 button.setTarget(Some(&target));
                 button.setAction(Some(sel!(click:)));
             }
+
             Some(Self {
                 item,
                 _target: target,
@@ -90,38 +86,34 @@ mod macos {
             })
         }
 
-        /// The text beside the glyph.
         pub fn set_title(&self, text: &str) {
             if let Some(button) = self.item.button(self.mtm) {
                 button.setTitle(&NSString::from_str(&format!(" {text}")));
             }
         }
 
-        /// Where the item is, and the visible part of its screen, in the coordinates windows use: from the
-        /// top-left corner of the main screen, downwards.
         pub fn anchor(&self) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
             let window = self.item.button(self.mtm)?.window()?;
             let screen = window.screen()?;
-            let main_height = NSScreen::screens(self.mtm)
-                .firstObject()?
-                .frame()
-                .size
-                .height;
-            let flip = |frame: objc2_foundation::NSRect| {
+            let main_screen = NSScreen::screens(self.mtm).firstObject()?;
+            let main_height = main_screen.frame().size.height;
+
+            let flip_to_window_coordinates = |frame: objc2_foundation::NSRect| {
+                let top = main_height - frame.origin.y - frame.size.height;
                 Bounds::new(
-                    point(
-                        px(frame.origin.x as f32),
-                        px((main_height - frame.origin.y - frame.size.height) as f32),
-                    ),
+                    point(px(frame.origin.x as f32), px(top as f32)),
                     size(px(frame.size.width as f32), px(frame.size.height as f32)),
                 )
             };
-            Some((flip(window.frame()), flip(screen.visibleFrame())))
+
+            Some((
+                flip_to_window_coordinates(window.frame()),
+                flip_to_window_coordinates(screen.visibleFrame()),
+            ))
         }
     }
 }
 
-/// Where the panel goes: centred under the item, inside the visible screen, at most `wanted` tall.
 pub fn panel_bounds(
     item: Bounds<Pixels>,
     screen: Bounds<Pixels>,
@@ -129,15 +121,18 @@ pub fn panel_bounds(
 ) -> Bounds<Pixels> {
     let gap = px(6.);
     let margin = px(8.);
+
     let width = wanted.width.min(screen.size.width - margin * 2.);
     let top = (item.origin.y + item.size.height + gap).max(screen.origin.y);
     let height = wanted
         .height
         .min(screen.origin.y + screen.size.height - top - margin);
+
     let centred = item.origin.x + item.size.width / 2. - width / 2.;
     let left = centred
         .max(screen.origin.x + margin)
         .min(screen.origin.x + screen.size.width - margin - width);
+
     Bounds::new(point(left, top), size(width, height))
 }
 
@@ -156,21 +151,21 @@ mod tests {
     fn the_panel_stays_on_screen() {
         let screen = Bounds::new(point(px(0.), px(25.)), size(px(1440.), px(875.)));
         let wanted = size(px(440.), px(820.));
-        let at = |x: f32| {
+        let under_item_at = |left: f32| {
             panel_bounds(
-                Bounds::new(point(px(x), px(0.)), size(px(60.), px(24.))),
+                Bounds::new(point(px(left), px(0.)), size(px(60.), px(24.))),
                 screen,
                 wanted,
             )
         };
-        // Centred under an item in the middle.
-        let middle = at(700.);
+
+        let middle = under_item_at(700.);
         assert_eq!(middle.origin.x, px(730. - 220.));
         assert_eq!(middle.origin.y, px(30.));
-        // Pushed back inside near either edge.
-        assert_eq!(at(1400.).origin.x, px(1440. - 8. - 440.));
-        assert_eq!(at(0.).origin.x, px(8.));
-        // As tall as wanted when it fits, never taller than what is left under the bar.
+
+        assert_eq!(under_item_at(1400.).origin.x, px(1440. - 8. - 440.));
+        assert_eq!(under_item_at(0.).origin.x, px(8.));
+
         assert_eq!(middle.size.height, px(820.));
         let short = Bounds::new(point(px(0.), px(25.)), size(px(1280.), px(675.)));
         let item = Bounds::new(point(px(600.), px(0.)), size(px(60.), px(24.)));

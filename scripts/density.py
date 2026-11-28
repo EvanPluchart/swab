@@ -57,6 +57,7 @@ def measure(file):
 
     comments = []
     in_docstring = False
+    in_safety_note = False
     for number, line in enumerate(lines, 1):
         if file.suffix == ".py" and DOCSTRING.match(line):
             whole_docstring_on_one_line = line.count('"""') == 2 or line.count("'''") == 2
@@ -70,7 +71,14 @@ def measure(file):
             continue
 
         if KEPT.match(line):
+            in_safety_note = line.strip().startswith("// SAFETY:")
             continue
+
+        continues_safety_note = in_safety_note and comment.match(line)
+        if continues_safety_note:
+            continue
+
+        in_safety_note = False
 
         code_before_any_string = line.split('"')[0]
         is_comment = comment.match(line) or trailing.search(code_before_any_string)
