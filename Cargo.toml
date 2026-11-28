@@ -28,3 +28,9 @@ opt-level = 1
 
 [profile.release]
 strip = "debuginfo"
+
+# Measured against `release` before adopting it (docs/DECISIONS.md D-012).
+[profile.release-lto]
+inherits = "release"
+lto = "thin"
+strip = true

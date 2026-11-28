@@ -8,8 +8,9 @@ cd "$(dirname "$0")/.."
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
 app=dist/Swab.app
 
-nice -n 10 cargo build --release -p swab
-binary=${CARGO_TARGET_DIR:-target}/release/swab
+# The shipping profile: thin LTO and full strip, a quarter smaller at the same start-up (D-012).
+nice -n 10 cargo build --profile release-lto -p swab
+binary=${CARGO_TARGET_DIR:-target}/release-lto/swab
 # The oldest macOS the binary runs on, as the linker recorded it.
 minos=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ {found = 1} found && $1 == "minos" {print $2; exit}')
 
@@ -58,14 +59,19 @@ if [ "${SWAB_SKIP_LAUNCH_CHECK:-}" != 1 ]; then
   if [ ! -x "$helper" ] || [ scripts/window-id.swift -nt "$helper" ]; then
     swiftc -O -o "$helper" scripts/window-id.swift
   fi
-  # The bundle's own process, found by its path: another Swab may be open and is not touched.
+  # The bundle's own process: one with its path that did not exist before `open`. The owner may run
+  # Swab from this very bundle; that process is never picked, so never killed.
   exe="$(cd "$app" && pwd -P)/Contents/MacOS/swab"
+  before=" $(pgrep -f "^$exe" | tr '\n' ' ') "
   pid=
   trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$icons"' EXIT
   open -n "$app"
   window=
   for _ in $(seq 30); do
-    pid=$(pgrep -f "^$exe" | head -1 || true)
+    pid=
+    for candidate in $(pgrep -f "^$exe" || true); do
+      case "$before" in *" $candidate "*) ;; *) pid=$candidate ;; esac
+    done
     if [ -n "$pid" ] && window=$("$helper" swab "$pid" 2>/dev/null); then break; fi
     sleep 1
   done

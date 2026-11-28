@@ -19,7 +19,11 @@ commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 d
 ## Layout
 
 - `crates/swab-core`: `catalog` (rules per platform), `scan`, `clean`, `disk`, `format`.
-- `crates/swab`: `main.rs` (window), `view.rs` (the whole UI and its tests).
+- `crates/swab`: `main.rs` (window, start-up variables), `view.rs` (the whole UI) and `view/tests.rs`,
+  `apps.rs` (app names and icons, open apps), `brand.rs` (colours, embedded icons).
+- Captures on made-up data: `SWAB_HOME=<scratch folder>` with `scripts/capture.sh`; demonstration
+  clean-ups (`SWAB_DEMO_CLEAN=1`) only run on a folder under the temporary folder. Measurements:
+  `docs/BENCH.md`.
 - `scripts/bundle-macos.sh` → `dist/Swab.app`; `scripts/capture.sh` → a PNG of the window after a scan.
 
 ## Checks

@@ -89,3 +89,66 @@ with a stand-in.
   on Clean Up cleans.
 - **`SWAB_PREVIEW_CONFIRMATION=1`** opens the confirmation once scanned, for its capture, in a run whose
   `clean()` refuses to do anything ("Preview: nothing was cleaned."), whatever is clicked or typed.
+
+## D-008 — v2 scope, chosen by the supervising session
+
+The owner asked on 2026-11-28 for a better design, an optimised app and "interactions intelligentes et
+facilitantes" for anyone. The supervising session read it as: the answer first (a sentence and one
+button), everyday words, apps by name and icon, an automatic scan with live progress, open apps' caches
+locked, one Full Disk Access banner, a visible clean-up with Stop and a result screen, Swab's colours,
+the keyboard; then measured speed-ups, exact sizes and a measured bundle. After the owner sent two
+captures of Levo's panel, it added: a compact one-column window, two-level rows with a coloured icon per
+category, a hero figure with its counterpart, a recommendation sentence naming the heaviest categories,
+the age on every row, a footer with status and shortcuts. Nothing of Levo's is copied. These are the
+session's choices, not the owner's.
+
+## D-009 — Exact sizes: hard links and APFS clones
+
+- A file with several hard links counts only when all its links are inside the item: removing the item
+  frees it then, and only then. Counted per item while scanning.
+- pnpm (and Bun) on macOS install packages as APFS clones, not hard links: every file of the owner's
+  store had one link. A clone shares blocks with its copies, so its allocated size overstates what
+  removing it frees. For rules marked `clones` (developer downloads), each file's private bytes come from
+  `getattrlist(ATTR_CMNEXT_PRIVATESIZE)`.
+- That call is the one `unsafe` block of the engine: the workspace lint is `deny`, not `forbid`, and the
+  function `#[expect]`s it with its reason (as Kerno does for its Dock icon). The app has a second one,
+  the PNG export of an app's icon (`NSBitmapImageRep`).
+
+## D-010 — Scan and clean-up as the window sees them
+
+- The scan starts with the window; categories are handed over one by one; inside a category the folders
+  still to read are shared by 3 threads (`scan::THREADS`).
+- The window reads the scan and the clean-up from shared state every 80 ms rather than through a new
+  channel dependency.
+- The clean-up reports each item and checks a stop switch before each removal: Stop leaves what was not
+  reached. The result screen gives what was deleted for good, what went to the Trash (not free until the
+  Trash is emptied, so not counted as freed), what stayed and why in plain words, and free space before
+  and after as `statvfs` measures it, with a note when macOS has not caught up yet.
+- The caches of open apps (bundle ids from `NSWorkspace.runningApplications`) are unticked, cannot be
+  ticked and are never cleaned, even if ticked by hand; their row says to quit the app first. Swab quits
+  nothing.
+
+## D-011 — Look and keys
+
+- One column, 460 × 760 by default, 400 × 540 at least; a virtual list (`gpui::list`), so a category of
+  thousands of items stays smooth (tested with 5,000).
+- Swab's colours: the primary button wears the icon's teal-to-blue gradient (the kit's button token), the
+  "ready" figure and bar are the icon's teal, warnings use a darker amber than the kit's yellow on light.
+  Category icons are Lucide icons (ISC) embedded in the binary, each on a tile of its own colour.
+- "used … ago" is the newest modification inside the item: the closest thing to last use Swab can read.
+- Keys: ↑/↓, Space, →/Return (open), ← (close or go back to the category), ⌘R (scan again), ⌘⌫ (open
+  the confirmation, then confirm inside it). Return and Escape still cancel the confirmation.
+- Captures and demonstrations: `SWAB_HOME` scans another folder; `SWAB_DEMO_CLEAN=1` cleans what is
+  ticked once scanned, and only when that folder is under the temporary folder; `SWAB_DEMO_SLOW_MS`
+  slows the scan (or, with a demo clean-up, the clean-up) so a capture catches the progress.
+
+## D-012 — Bundle profile
+
+`release-lto` (thin LTO, full strip) makes the binary 15.9 MB instead of 20.3 MB with no change to the
+first frame or the scan (`docs/BENCH.md`). The bundle script uses it; `release` stays for daily builds
+and captures. The bundle's launch check now picks only a Swab process that did not exist before its
+`open`, so a Swab the owner runs from `dist/` is never taken for it, nor stopped.
+
+## D-013 — Left for later (point C)
+
+The French interface and "always keep" were not built in v2: A and B came first, as asked.

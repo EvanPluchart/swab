@@ -5,42 +5,47 @@ removes only what you choose.
 
 Written in Rust with [GPUI](https://www.gpui.rs/). macOS only for now.
 
-![Swab after a scan](docs/screenshots/v1-after-scan.png)
+| Light | Dark |
+| --- | --- |
+| ![Swab after a scan](docs/screenshots/v2-results-light.png) | ![Swab after a scan, dark](docs/screenshots/v2-results-dark.png) |
 
 ## What it does
 
-1. Shows how full the startup disk is.
-2. Scans, read only, a fixed list of places that fill up (below). Nothing changes while it looks.
-3. Lists each category with its size; expand one to see its items, their size and when they last changed.
-4. You tick what goes. Categories marked **Safe** rebuild themselves and start ticked; **Review** ones are
-   your own files and start unticked.
-5. **Clean Up…** says how many items go, how much space, and which are deleted for good, then waits for
-   your confirmation. Afterwards it shows the space freed.
+1. Opens and looks right away, read only: the categories appear as they are found.
+2. Says the answer first: how much is free, how much is ready to go, which categories weigh most, and
+   one button to clean it up.
+3. Lists each category with a plain name, how many items, when they were last used and their size;
+   (i) explains what it is and what happens once it is removed. Opened, a category shows each app by
+   its own name and icon; where it lives on disk is one click further, with **Show in Finder**.
+4. Leaves alone the files of apps that are open, and says to quit the app first.
+5. Asks before removing anything: how many items, how much, what is permanent. Return and Escape
+   cancel; only a click on **Clean Up**, or ⌘⌫, cleans.
+6. Shows the clean-up as it runs, with **Stop**, then the space freed, free space before and after as
+   macOS measures it, what went to the Trash and what stayed, in plain words.
 
-A folder macOS will not let Swab read is reported and skipped, with a button that opens the Full Disk
-Access settings; Swab reads those folders once it has access and has been quit and reopened.
+When macOS keeps folders from Swab (the Trash, for one), a single banner says how to give it Full Disk
+Access and relaunches it.
 
-A few caches do not come back by themselves (Playwright's and Puppeteer's browsers, Cypress, Electron,
-Poetry's virtual environments): they start unticked and their row says they must be reinstalled by hand.
+Keys: ↑/↓ move, Space ticks, →/Return opens, ← closes, ⌘R scans again, ⌘⌫ cleans up.
 
-| Light | An expanded category | The confirmation |
-| --- | --- | --- |
-| ![Light theme](docs/screenshots/v1-light.png) | ![An expanded category](docs/screenshots/v1-expanded-light.png) | ![The confirmation](docs/screenshots/v1-confirmation-light.png) |
-
-In the confirmation, Cancel is the default: Return and Escape close it and remove nothing; only a click on
-**Clean Up** cleans. A category's box shows a dash when only some of its items are ticked.
+| Scanning | An app category | Confirmation | Cleaning | Result |
+| --- | --- | --- | --- | --- |
+| ![](docs/screenshots/v2-scanning-light.png) | ![](docs/screenshots/v2-expanded-light.png) | ![](docs/screenshots/v2-confirmation-light.png) | ![](docs/screenshots/v2-cleaning-light.png) | ![](docs/screenshots/v2-result-light.png) |
 
 ## What it cleans
 
 | Category | Where | Level | What happens |
 | --- | --- | --- | --- |
-| Trash | `~/.Trash` | Review | deleted for good |
-| App caches | `~/Library/Caches/*` | Safe | deleted for good |
-| Logs and crash reports | `~/Library/Logs/*` | Safe | deleted for good |
-| Xcode build data | DerivedData, iOS/watchOS/tvOS/visionOS DeviceSupport, CoreSimulator caches | Safe | deleted for good |
-| Xcode archives | `~/Library/Developer/Xcode/Archives/*` | Review | moved to the Trash |
-| Package manager caches | npm, Yarn, pnpm, Bun, pip, Homebrew, CocoaPods, Gradle, Cargo | Safe | emptied, the folder stays |
-| Old installers and archives | `.dmg`, `.pkg`, `.zip` in `~/Downloads` untouched for 30 days | Review | moved to the Trash |
+| Trash | `~/.Trash` | Check first | deleted for good |
+| App temporary files | `~/Library/Caches/*` | Safe | deleted for good |
+| Activity and crash reports | `~/Library/Logs/*` | Safe | deleted for good |
+| Xcode build files | DerivedData, iOS/watchOS/tvOS/visionOS DeviceSupport, CoreSimulator caches | Safe | deleted for good |
+| Saved Xcode builds | `~/Library/Developer/Xcode/Archives/*` | Check first | moved to the Trash |
+| Developer downloads | npm, Yarn, pnpm, Bun, pip, Homebrew, CocoaPods, Gradle, Cargo | Safe | emptied, the folder stays |
+| Old installers | `.dmg`, `.pkg`, `.zip` in `~/Downloads` untouched for 30 days | Check first | moved to the Trash |
+
+Sizes are what removing frees: a file also hard-linked, or cloned (as pnpm installs packages), outside
+the item does not count.
 
 Swab never removes anything outside these folders, never the folders themselves, never follows a symbolic
 link, and never touches an item you did not tick.
@@ -53,7 +58,8 @@ tools.
 ```sh
 cargo run --release -p swab        # run it
 cargo test                         # engine and window tests, on temporary folders only
-scripts/bundle-macos.sh            # dist/Swab.app, launched once to check it opens
+scripts/bundle-macos.sh            # dist/Swab.app (release-lto profile), launched once to check it opens
+scripts/timing.sh                  # first frame and scan time of the release binary
 scripts/capture.sh out.png         # scan this Mac (read only) and capture the window;
                                    # SWAB_APPEARANCE=light|dark, SWAB_EXPAND=<rule id>,
                                    # SWAB_PREVIEW_CONFIRMATION=1 (a run that cannot clean)
