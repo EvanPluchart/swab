@@ -148,9 +148,10 @@ impl Swab {
                         plural(outcome.failures.len(), "item")
                     ));
                 }
-                this.note = Some(note.into());
                 this.expanded.clear();
+                // The rescan clears the note: it is set after.
                 this.start_scan(cx);
+                this.note = Some(note.into());
             })
             .ok();
         }));
@@ -580,6 +581,50 @@ mod tests {
             cx.notify();
         });
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn cleaning_removes_the_ticked_items_and_says_what_was_freed(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        // Only Safe rules find something here, so nothing goes to the real Trash.
+        let home = tempfile::tempdir().unwrap();
+        let caches = home.path().join("Library/Caches");
+        let logs = home.path().join("Library/Logs");
+        for file in [caches.join("app/blob"), logs.join("app.log")] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, vec![1u8; 50_000]).unwrap();
+        }
+        let home_path = home.path().to_path_buf();
+        let window = cx.add_window(move |window, cx| Swab::new(Some(home_path), true, window, cx));
+        let view = window.root(cx).unwrap();
+        let cx = &mut VisualTestContext::from_window(*window, cx);
+        cx.run_until_parked();
+        let ids = view.read_with(cx, |view, _| {
+            let scan = view.scan.as_ref().expect("the scan finished");
+            scan.categories
+                .iter()
+                .map(|c| c.rule.id)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(ids, ["app-caches", "logs"]);
+
+        view.update(cx, |view, cx| view.clean(cx));
+        cx.run_until_parked();
+        assert!(!caches.join("app").exists());
+        assert!(!logs.join("app.log").exists());
+        assert!(caches.exists() && logs.exists(), "the rules' folders stay");
+        view.read_with(cx, |view, _| {
+            let note = view.note.clone().unwrap_or_default();
+            assert!(
+                note.starts_with("Freed ") && !note.contains("could not"),
+                "{note}"
+            );
+            assert!(view.busy.is_none());
+            assert!(
+                view.scan.as_ref().unwrap().categories.is_empty(),
+                "the rescan found nothing left"
+            );
+        });
     }
 
     #[test]

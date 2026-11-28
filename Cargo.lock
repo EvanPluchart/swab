@@ -6751,6 +6751,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "swab-core",
+ "tempfile",
 ]
 
 [[package]]
