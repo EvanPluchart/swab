@@ -19,13 +19,15 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v2-results-dark.png">
-  <img src="docs/screenshots/v2-results-light.png" alt="검사를 마친 Swab: 여유 공간, 지울 수 있는 용량, 체크할 카테고리" width="460">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v3-panel-dark.png">
+  <img src="docs/screenshots/v3-panel-light.png" alt="Swab 패널: 메모리·CPU·GPU 게이지, 여유 공간과 지울 수 있는 용량, 체크할 카테고리, 가장 바쁜 앱" width="440">
 </picture>
 
 Swab은 메뉴 막대에 머물며 아이콘 옆에 여유 공간을 표시합니다. 클릭하면 패널이 열리고, 메모리·CPU·GPU
 게이지, 남은 공간과 확보할 수 있는 공간, 그 공간이 어디서 나오는지 알려 주는 한 문장, 그리고 체크할 목록이
 나옵니다. 확인하기 전에는 아무것도 지우지 않고, 열려 있는 앱의 파일은 건드리지 않습니다.
+
+가볍습니다. 패널을 닫았을 때 CPU 0.03%, 메모리 31MB(최대 37MB), 열었을 때 CPU 0.95%, 메모리 72MB입니다. Apple 실리콘 MacBook Pro에서 release 빌드로 5분 동안 측정한 평균입니다.
 
 ## 목차
 
@@ -38,7 +40,7 @@ Swab은 메뉴 막대에 머물며 아이콘 옆에 여유 공간을 표시합�
 
 ## 설치
 
-[최신 릴리스](https://github.com/EvanPluchart/swab/releases/latest)에서 `Swab-<version>.dmg`를 받으세요.
+[최신 릴리스](https://github.com/EvanPluchart/swab/releases/latest)에서 `Swab-<version>-macos-arm64.dmg`를 받으세요(첫 버전은 2026.11.1입니다).
 Apple 실리콘 Mac과 macOS 11 이상이 필요합니다.
 
 1. `.dmg`를 열고 Swab을 응용 프로그램 폴더로 드래그합니다.
@@ -62,9 +64,9 @@ Apple 실리콘 Mac과 macOS 11 이상이 필요합니다.
    **Clean Up**을 클릭하거나 ⌘⌫를 눌러야만 정리합니다.
 6. 정리 과정을 **Stop** 버튼과 함께 보여 주고, 끝나면 확보한 공간, macOS가 측정한 정리 전후의 여유 공간,
    휴지통으로 간 것과 남은 것을 쉬운 말로 알려 줍니다.
-7. 메모리·CPU·GPU 사용량과, 메모리나 CPU를 가장 많이 쓰는 앱 다섯 개를 보여 줍니다(보기 전용).
+7. 메모리·CPU·GPU 사용량과, 메모리나 CPU를 가장 많이 쓰는 앱 다섯 개를 보여 줍니다(보기 전용). 그래픽 드라이버가 사용량을 알려 주지 않으면 GPU 게이지에 그렇게 표시됩니다.
 
-키보드: ↑/↓ 이동, Space 체크, →/Return 펼치기, ← 접기, ⌘R 다시 검사, ⌘⌫ 정리.
+키보드: ↑/↓ 이동, Space 체크, →/Return 펼치기, ← 접기, ⌘R 다시 검사, ⌘⌫ 정리, Esc 패널 닫기, ⌘Q 종료.
 
 | 검사 중 | 앱 카테고리 | 확인 | 정리 중 | 결과 |
 | --- | --- | --- | --- | --- |

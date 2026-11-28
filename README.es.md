@@ -19,14 +19,16 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v2-results-dark.png">
-  <img src="docs/screenshots/v2-results-light.png" alt="Swab tras un análisis: el espacio libre, lo que puede irse y las categorías para marcar" width="460">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v3-panel-dark.png">
+  <img src="docs/screenshots/v3-panel-light.png" alt="El panel de Swab: indicadores de memoria, CPU y GPU, espacio libre y lo que puede irse, las categorías para marcar y las apps que más consumen" width="440">
 </picture>
 
 Swab vive en la barra de menús, con el espacio libre junto a su icono. Un clic abre su panel: indicadores
 de memoria, CPU y GPU, cuánto espacio queda y cuánto puede liberarse, una frase que dice de dónde sale y
 la lista para marcar. No se borra nada hasta que lo confirmas, y los archivos de las apps abiertas no se
 tocan.
+
+Es ligero: con el panel cerrado, 0,03 % de CPU y 31 MB de memoria (37 MB como máximo); con el panel abierto, 0,95 % de CPU y 72 MB. Medias de 5 minutos en un MacBook Pro con chip de Apple, compilación release.
 
 ## Índice
 
@@ -39,7 +41,7 @@ tocan.
 
 ## Instalación
 
-Descarga `Swab-<version>.dmg` desde la [última versión](https://github.com/EvanPluchart/swab/releases/latest).
+Descarga `Swab-<version>-macos-arm64.dmg` (la primera versión es la 2026.11.1) desde la [última versión](https://github.com/EvanPluchart/swab/releases/latest).
 Necesita macOS 11 o posterior en un Mac con chip de Apple.
 
 1. Abre el `.dmg` y arrastra Swab a Aplicaciones.
@@ -66,10 +68,10 @@ Necesita macOS 11 o posterior en un Mac con chip de Apple.
 6. Muestra la limpieza mientras avanza, con **Stop**, y después el espacio liberado, el espacio libre
    antes y después según macOS, lo que fue a la Papelera y lo que se quedó, con palabras sencillas.
 7. Muestra el uso de memoria, CPU y GPU, y las cinco apps que más memoria o CPU consumen, solo para
-   consultar.
+   consultar. Si el controlador gráfico no informa de su uso, el indicador de GPU lo indica.
 
 Teclado: ↑/↓ para moverte, Espacio para marcar, →/Intro para abrir, ← para cerrar, ⌘R para volver a
-analizar, ⌘⌫ para limpiar.
+analizar, ⌘⌫ para limpiar, Esc para cerrar el panel, ⌘Q para salir.
 
 | Análisis | Una categoría de apps | Confirmación | Limpieza | Resultado |
 | --- | --- | --- | --- | --- |

@@ -19,14 +19,16 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v2-results-dark.png">
-  <img src="docs/screenshots/v2-results-light.png" alt="Swab après une analyse : l'espace libre, ce qui peut partir et les catégories à cocher" width="460">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v3-panel-dark.png">
+  <img src="docs/screenshots/v3-panel-light.png" alt="Le panneau de Swab : jauges de mémoire, de processeur et de GPU, espace libre et ce qui peut partir, catégories à cocher et apps les plus gourmandes" width="440">
 </picture>
 
 Swab vit dans la barre des menus, avec l'espace libre à côté de son icône. Un clic ouvre son panneau :
 des jauges de mémoire, de processeur et de GPU, l'espace libre et ce qui peut partir, une phrase qui dit
 d'où ça vient, et la liste à cocher. Rien n'est supprimé avant votre confirmation, et les fichiers des
 apps ouvertes sont laissés tranquilles.
+
+Il reste léger : panneau fermé, 0,03 % de processeur et 31 Mo de mémoire (37 Mo au plus) ; panneau ouvert, 0,95 % de processeur et 72 Mo. Moyennes sur 5 minutes, sur un MacBook Pro à puce Apple, build release.
 
 ## Sommaire
 
@@ -39,7 +41,7 @@ apps ouvertes sont laissés tranquilles.
 
 ## Installer
 
-Téléchargez `Swab-<version>.dmg` depuis la [dernière version](https://github.com/EvanPluchart/swab/releases/latest).
+Téléchargez `Swab-<version>-macos-arm64.dmg` (la première version est la 2026.11.1) depuis la [dernière version](https://github.com/EvanPluchart/swab/releases/latest).
 Il faut macOS 11 ou plus récent, sur un Mac à puce Apple.
 
 1. Ouvrez le `.dmg` et glissez Swab dans Applications.
@@ -66,10 +68,10 @@ Il faut macOS 11 ou plus récent, sur un Mac à puce Apple.
 6. Montre le nettoyage en cours, avec **Stop**, puis l'espace libéré, l'espace libre avant et après
    mesuré par macOS, ce qui est parti à la Corbeille et ce qui est resté, en mots simples.
 7. Affiche l'utilisation de la mémoire, du processeur et du GPU, et les cinq apps qui consomment le plus
-   de mémoire ou de processeur, en lecture seule.
+   de mémoire ou de processeur, en lecture seule. Si le pilote graphique ne publie pas son utilisation, la jauge GPU le dit.
 
 Clavier : ↑/↓ pour se déplacer, Espace pour cocher, →/Entrée pour ouvrir, ← pour fermer, ⌘R pour
-relancer l'analyse, ⌘⌫ pour nettoyer.
+relancer l'analyse, ⌘⌫ pour nettoyer, Échap pour fermer le panneau, ⌘Q pour quitter.
 
 | Analyse | Une catégorie d'apps | Confirmation | Nettoyage | Résultat |
 | --- | --- | --- | --- | --- |

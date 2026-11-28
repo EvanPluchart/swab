@@ -19,14 +19,16 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v2-results-dark.png">
-  <img src="docs/screenshots/v2-results-light.png" alt="Swab after a scan: free space, what can go, and the categories to tick" width="460">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v3-panel-dark.png">
+  <img src="docs/screenshots/v3-panel-light.png" alt="Swab's panel: memory, CPU and GPU gauges, free space and what can go, the categories to tick, and the busiest apps" width="440">
 </picture>
 
 Swab lives in the menu bar, with your free space next to its icon. A click opens its panel: memory,
 CPU and GPU gauges, how much is free and how much can go, one sentence saying where it comes from, and
 the list to tick. Nothing is removed until you confirm, and the files of apps that are open are left
 alone.
+
+It stays light: with the panel closed, 0.03 % CPU and 31 MB of memory (37 MB at most); with it open, 0.95 % CPU and 72 MB. Averages over 5 minutes on a MacBook Pro with Apple silicon, release build.
 
 ## Contents
 
@@ -39,7 +41,7 @@ alone.
 
 ## Install
 
-Download `Swab-<version>.dmg` from the [latest release](https://github.com/EvanPluchart/swab/releases/latest).
+Download `Swab-<version>-macos-arm64.dmg` (the first release is 2026.11.1) from the [latest release](https://github.com/EvanPluchart/swab/releases/latest).
 It needs macOS 11 or later on a Mac with Apple silicon.
 
 1. Open the `.dmg` and drag Swab to Applications.
@@ -64,9 +66,9 @@ It needs macOS 11 or later on a Mac with Apple silicon.
    only a click on **Clean Up**, or ⌘⌫, cleans.
 6. Shows the clean-up as it runs, with **Stop**, then the space freed, free space before and after as
    macOS measures it, what went to the Trash and what stayed, in plain words.
-7. Shows memory, CPU and GPU use, and the five apps using the most memory or CPU, read only.
+7. Shows memory, CPU and GPU use, and the five apps using the most memory or CPU, read only. When the graphics driver does not report its use, the GPU gauge says so.
 
-Keys: ↑/↓ move, Space ticks, →/Return opens, ← closes, ⌘R scans again, ⌘⌫ cleans up.
+Keys: ↑/↓ move, Space ticks, →/Return opens, ← closes, ⌘R scans again, ⌘⌫ cleans up, Escape closes the panel, ⌘Q quits.
 
 | Scanning | An app category | Confirmation | Cleaning | Result |
 | --- | --- | --- | --- | --- |

@@ -107,7 +107,7 @@
       <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="g-track" cx="32" cy="32" r="26" stroke-dasharray="${len} 200"/>
       <circle class="g-val" cx="32" cy="32" r="26" stroke="${colour}" stroke-dasharray="${len} 200" stroke-dashoffset="${len * (1 - value / 100)}"/></svg>
       <div class="g-num"><span>${Math.round(value)}</span><small>%</small></div>
-      <div class="g-label">${label}</div></div>`;
+      <div class="g-label">${label}</div>${id === "mem" ? `<div class="g-sub">${(16 * value / 100).toFixed(1)} GB of 16 GB</div>` : ""}</div>`;
   }
 
   function summary() {
@@ -185,13 +185,12 @@
   };
   function topApps() {
     const data = APPS[appMode];
-    const max = data[0][2];
     return `<div class="p-sec top-apps">
-      <div class="sec-head">Using the most <span class="seg" role="group" aria-label="Sort by">
+      <div class="sec-head">Busiest apps <span class="seg" role="group" aria-label="Sort by">
         <button type="button" data-mode="memory" aria-pressed="${appMode === "memory"}">Memory</button>
         <button type="button" data-mode="cpu" aria-pressed="${appMode === "cpu"}">CPU</button></span></div>
       <ul class="app-rows">${data.map(([n, col, v]) => `<li><span class="app-tile" style="background:${col}" aria-hidden="true">${n[0]}</span><span>${n}</span>
-        <span class="bar" aria-hidden="true"><i style="width:${(v / max) * 100}%"></i></span><span class="val">${appMode === "cpu" ? `${v} %` : bytes(v)}</span></li>`).join("")}</ul>
+        <span class="val">${appMode === "cpu" ? `${v} %` : bytes(v)}</span></li>`).join("")}</ul>
     </div>`;
   }
 
@@ -231,7 +230,7 @@
     const mod = isMac ? "⌘" : "Ctrl ";
     return `<div class="p-foot"><span class="grow">${when}</span>
       <button type="button" class="linkbtn" data-act="scan" ${phase === "list" ? "" : "disabled"}>Scan Again <kbd>${mod}R</kbd></button>
-      <button type="button" class="linkbtn" data-act="quit">Quit Swab <kbd>${mod}Q</kbd></button></div>`;
+      <button type="button" class="linkbtn" data-act="quit">Quit <kbd>${mod}Q</kbd></button></div>`;
   }
 
   let gaugeValues = { mem: 61, cpu: 14, gpu: 6 };
@@ -240,7 +239,7 @@
     const hadFocus = panel.contains(active);
     if (hadFocus) focusKey = active.dataset.key || active.dataset.open || active.dataset.act || active.dataset.mode || null;
     let body = `<div class="p-head">${icon("laptop")}<span>MacBook Air</span></div>
-      <div class="p-sec gauges">${gauge("mem", "Memory", gaugeValues.mem, "#2fb99c")}${gauge("cpu", "CPU", gaugeValues.cpu, "#1f86c9")}${gauge("gpu", "GPU", gaugeValues.gpu, "#4f60d8")}</div>`;
+      <div class="p-sec gauges">${gauge("mem", "Memory", gaugeValues.mem, "#3b7de8")}${gauge("cpu", "CPU", gaugeValues.cpu, "#2fb99c")}${gauge("gpu", "GPU", gaugeValues.gpu, "#2fb99c")}</div>`;
     body += header();
     if (phase === "list" || phase === "scanning") body += `<div class="p-sec" style="padding:4px 0">${rows()}</div>`;
     else if (phase === "cleaning") body += cleaning();
@@ -268,6 +267,8 @@
       if (!g) continue;
       g.querySelector(".g-val").setAttribute("stroke-dashoffset", 122.5 * (1 - v / 100));
       g.querySelector(".g-num span").textContent = Math.round(v);
+      const sub = g.querySelector(".g-sub");
+      if (sub) sub.textContent = `${(16 * v / 100).toFixed(1)} GB of 16 GB`;
     }
   }, 2000);
 
