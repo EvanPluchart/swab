@@ -2314,18 +2314,34 @@ fn result_screen(
         .id("result")
         .debug_selector(|| "result".into())
         .flex_1()
+        .min_h_0()
         .px_4()
         .py_4()
         .gap_3()
         .child(title)
         .child(
             v_flex()
-                .debug_selector(|| "result-categories".into())
-                .children(cleaned),
+                .id("result-details")
+                .debug_selector(|| "result-details".into())
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .gap_3()
+                .child(
+                    v_flex()
+                        .debug_selector(|| "result-categories".into())
+                        .children(cleaned),
+                )
+                .child(div().border_t_1().border_color(colors.border))
+                .child(v_flex().gap_1p5().children(next)),
         )
-        .child(div().border_t_1().border_color(colors.border))
-        .child(v_flex().gap_1p5().children(next))
-        .child(div().pt_1().child(done_button))
+        .child(
+            div()
+                .debug_selector(|| "result-done".into())
+                .flex_none()
+                .pt_1()
+                .child(done_button),
+        )
 }
 
 fn names_list(names: &[String]) -> String {

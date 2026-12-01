@@ -780,3 +780,54 @@ fn the_banner_scrolls_first_and_the_scan_names_where_it_looks(cx: &mut TestAppCo
         assert_eq!(view.place_of(Path::new("/elsewhere")), None);
     });
 }
+
+#[gpui_kit::test]
+fn a_long_result_scrolls_and_keeps_done_in_reach(cx: &mut TestAppContext) {
+    init(cx);
+
+    let home = tempfile::tempdir().unwrap();
+    let startup = Startup {
+        running: nothing_open(),
+        ..Startup::default()
+    };
+    let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    settle(cx);
+
+    view.update(cx, |view, cx| {
+        view.phase = Phase::Done(Report {
+            deleted_bytes: 90_000_000_000,
+            trashed: 3,
+            trashed_bytes: 2_000_000_000,
+            failures: (0..4)
+                .map(|n| (format!("item {n}"), "it is in use or locked.".to_string()))
+                .collect(),
+            cleaned: (0..14)
+                .map(|_| ("build-folders", "Project build folders", 27, 43_000_000_000))
+                .collect(),
+            open_apps: vec!["Code".into(), "Slack".into()],
+            open_bytes: 1_000_000_000,
+            stopped: false,
+            free_before: Some(34_000_000_000),
+            free_after: Some(120_000_000_000),
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let window_height = cx.update(|window, _| window.viewport_size().height);
+    let done = cx
+        .debug_bounds("result-done")
+        .expect("the Done button is drawn");
+    let details = cx
+        .debug_bounds("result-details")
+        .expect("the details are drawn");
+    assert!(
+        done.bottom() <= window_height,
+        "{done:?} within {window_height:?}"
+    );
+    assert!(
+        details.bottom() <= done.top(),
+        "the details stop above Done"
+    );
+}
