@@ -4,7 +4,16 @@ fn main() {
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
 
     let start = Instant::now();
-    let scan = swab_core::scan(swab_core::catalog::for_this_platform(&home));
+    let rules = swab_core::catalog::for_this_platform(&home);
+    let scan = swab_core::scan::scan_with(rules, swab_core::scan::THREADS, &|event| {
+        if let swab_core::scan::Event::Category(category) = event {
+            eprintln!(
+                "{:>6} ms  {}",
+                start.elapsed().as_millis(),
+                category.rule.id
+            );
+        }
+    });
     let elapsed = start.elapsed();
 
     for category in &scan.categories {

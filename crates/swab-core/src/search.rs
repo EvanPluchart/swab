@@ -1,5 +1,6 @@
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex};
 use std::time::SystemTime;
 
 use crate::catalog::{LargeFiles, Search, Target};
@@ -28,85 +29,160 @@ pub(crate) fn find(
     search: &Search,
     roots: &[PathBuf],
     now: SystemTime,
+    threads: usize,
     skipped: &mut Vec<PathBuf>,
 ) -> Vec<Found> {
-    let mut found = Vec::new();
+    let folders: Vec<Folder> = roots
+        .iter()
+        .filter(|root| {
+            fs::symlink_metadata(root).is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
+        })
+        .map(|root| Folder {
+            path: root.clone(),
+            root: root.clone(),
+            depth: 0,
+        })
+        .collect();
 
-    for root in roots {
-        let root_is_a_folder =
-            fs::symlink_metadata(root).is_ok_and(|meta| meta.is_dir() && !meta.is_symlink());
-        if !root_is_a_folder {
-            continue;
+    let walk = Walk {
+        queue: Mutex::new(Queue {
+            waiting: folders,
+            busy: 0,
+        }),
+        changed: Condvar::new(),
+        found: Mutex::new(Vec::new()),
+        skipped: Mutex::new(Vec::new()),
+    };
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads.max(1) {
+            scope.spawn(|| walk.work(search, now));
         }
+    });
 
-        let mut folders = vec![(root.clone(), 0)];
-        while let Some((folder, depth)) = folders.pop() {
-            let Ok(entries) = fs::read_dir(&folder) else {
-                skipped.push(folder);
-                continue;
+    skipped.extend(walk.skipped.into_inner().unwrap());
+    walk.found.into_inner().unwrap()
+}
+
+struct Folder {
+    path: PathBuf,
+    root: PathBuf,
+    depth: usize,
+}
+
+struct Queue {
+    waiting: Vec<Folder>,
+    busy: usize,
+}
+
+struct Walk {
+    queue: Mutex<Queue>,
+    changed: Condvar,
+    found: Mutex<Vec<Found>>,
+    skipped: Mutex<Vec<PathBuf>>,
+}
+
+impl Walk {
+    fn work(&self, search: &Search, now: SystemTime) {
+        loop {
+            let folder = {
+                let mut queue = self.queue.lock().unwrap();
+                loop {
+                    if let Some(folder) = queue.waiting.pop() {
+                        queue.busy += 1;
+                        break folder;
+                    }
+                    if queue.busy == 0 {
+                        self.changed.notify_all();
+                        return;
+                    }
+                    queue = self.changed.wait(queue).unwrap();
+                }
             };
 
-            let entries: Vec<fs::DirEntry> = entries.flatten().collect();
-            let names: Vec<String> = entries
-                .iter()
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect();
+            let deeper = self.visit(&folder, search, now);
 
-            for (entry, name) in entries.iter().zip(&names) {
-                let Ok(file_type) = entry.file_type() else {
-                    continue;
-                };
-                if file_type.is_symlink() {
-                    continue;
-                }
-
-                let path = entry.path();
-
-                if file_type.is_file() {
-                    if let Some(large_files) = &search.large_files
-                        && let Some(meta) = large_and_old(&path, large_files, now)
-                    {
-                        found.push(Found {
-                            path,
-                            meta,
-                            label: None,
-                        });
-                    }
-                    continue;
-                }
-
-                if !file_type.is_dir() || search.skip.iter().any(|skip| path.starts_with(skip)) {
-                    continue;
-                }
-
-                if let Some(target) = matching_target(search.targets, name, &names) {
-                    if search.large_files.is_some() {
-                        continue;
-                    }
-
-                    let Ok(meta) = fs::symlink_metadata(&path) else {
-                        continue;
-                    };
-                    let label = label_for(target, &folder, root);
-                    found.push(Found {
-                        path,
-                        meta,
-                        label: Some(label),
-                    });
-                    continue;
-                }
-
-                let hidden = name.starts_with('.');
-                let package = is_package(name);
-                let deeper_allowed = depth + 1 < search.depth;
-                if !hidden && !package && deeper_allowed {
-                    folders.push((path, depth + 1));
-                }
-            }
+            let mut queue = self.queue.lock().unwrap();
+            queue.waiting.extend(deeper);
+            queue.busy -= 1;
+            self.changed.notify_all();
         }
     }
 
-    found
+    fn visit(&self, folder: &Folder, search: &Search, now: SystemTime) -> Vec<Folder> {
+        let Ok(entries) = fs::read_dir(&folder.path) else {
+            self.skipped.lock().unwrap().push(folder.path.clone());
+            return Vec::new();
+        };
+
+        let entries: Vec<fs::DirEntry> = entries.flatten().collect();
+        let names: Vec<String> = entries
+            .iter()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+
+        let mut found = Vec::new();
+        let mut deeper = Vec::new();
+
+        for (entry, name) in entries.iter().zip(&names) {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+
+            let path = entry.path();
+
+            if file_type.is_file() {
+                if let Some(large_files) = &search.large_files
+                    && let Some(meta) = large_and_old(&path, large_files, now)
+                {
+                    found.push(Found {
+                        path,
+                        meta,
+                        label: None,
+                    });
+                }
+                continue;
+            }
+
+            if !file_type.is_dir() || search.skip.iter().any(|skip| path.starts_with(skip)) {
+                continue;
+            }
+
+            if let Some(target) = matching_target(search.targets, name, &names) {
+                if search.large_files.is_some() {
+                    continue;
+                }
+
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                let label = label_for(target, &folder.path, &folder.root);
+                found.push(Found {
+                    path,
+                    meta,
+                    label: Some(label),
+                });
+                continue;
+            }
+
+            let hidden = name.starts_with('.');
+            let package = is_package(name);
+            let deeper_allowed = folder.depth + 1 < search.depth;
+            if !hidden && !package && deeper_allowed {
+                deeper.push(Folder {
+                    path,
+                    root: folder.root.clone(),
+                    depth: folder.depth + 1,
+                });
+            }
+        }
+
+        self.found.lock().unwrap().extend(found);
+        deeper
+    }
 }
 
 pub(crate) fn still_matches(search: &Search, path: &Path) -> bool {
@@ -142,14 +218,12 @@ fn matching_target<'a>(
     siblings: &[String],
 ) -> Option<&'a Target> {
     targets.iter().find(|target| {
-        let named = target.folder == name;
-        let beside_its_project = target.beside.is_empty()
-            || target
-                .beside
-                .iter()
-                .any(|marker| siblings.iter().any(|sibling| marks(marker, sibling)));
-
-        named && beside_its_project
+        target.folder == name
+            && (target.beside.is_empty()
+                || target
+                    .beside
+                    .iter()
+                    .any(|marker| siblings.iter().any(|sibling| marks(marker, sibling))))
     })
 }
 

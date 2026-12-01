@@ -180,7 +180,7 @@ fn scan_rule(rule: Rule, now: SystemTime, threads: usize, on: &(dyn Fn(Event) + 
     let mut skipped = Vec::new();
 
     if let Mode::Search(search) = &rule.mode {
-        for found in search::find(search, &rule.roots, now, &mut skipped) {
+        for found in search::find(search, &rule.roots, now, threads, &mut skipped) {
             jobs.push(Job {
                 path: found.path,
                 meta: found.meta,
