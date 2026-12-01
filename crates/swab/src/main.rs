@@ -3,6 +3,7 @@ mod brand;
 mod gauges;
 mod menubar;
 mod panel;
+mod update;
 mod view;
 
 use std::path::PathBuf;
@@ -34,10 +35,17 @@ fn main() {
         view::bind_keys(cx);
         cx.set_activation_policy(ActivationPolicy::Accessory);
 
+        let updater = if cfg!(feature = "capture") {
+            None
+        } else {
+            view::updater_for_this_copy()
+        };
+
         let startup = capture::startup(view::Startup {
             follow_system: pinned.is_none(),
             panel: true,
             gauges: true,
+            updater,
             ..view::Startup::default()
         });
         let panel_size = capture::window_size().map(|(width, height)| size(px(width), px(height)));

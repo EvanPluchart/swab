@@ -18,11 +18,14 @@ commits, docs and UI text in English. Decisions in `docs/DECISIONS.md`; the v1 d
 
 ## Layout
 
-- `crates/swab-core`: `catalog` (rules per platform), `scan`, `clean`, `disk`, `format`.
+- `crates/swab-core`: `catalog` (rules per platform), `scan`, `search` (rules that search), `clean`,
+  `disk`, `format`, `update` (versions and GitHub's answers, no I/O).
 - `crates/swab`: `main.rs` (start-up, capture hooks), `panel.rs` (the menu bar panel: open, close,
   place), `menubar.rs` (the menu bar item; its `unsafe` is there), `view.rs` (the whole UI) and
   `view/tests.rs`, `gauges.rs` (memory, CPU, GPU, busy apps), `apps.rs` (app names and icons, open apps),
-  `brand.rs` (colours, embedded icons).
+  `brand.rs` (colours, embedded icons), `update.rs` (updates from GitHub releases) and
+  `view/updates.rs` (its row in the panel). Never let an update trial touch the owner's
+  `/Applications/Swab.app`: try it on a copy in a scratch folder.
 - Trial runs put an item in the owner's menu bar: keep them short, stop each by its pid, and never touch
   a Swab he started. `scripts/idle-cost.sh closed|open` measures what Swab costs while it waits.
 - Capture hooks exist only with the `capture` feature (off in the bundle; `scripts/capture.sh` and

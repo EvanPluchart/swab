@@ -25,6 +25,8 @@ sysinfo = { version = "=0.31.4", default-features = false, features = ["system"]
 # The menu bar item's clicks reach the window side; already in the lock through GPUI.
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
+# The SHA-256 of a downloaded update; already in the lock through GPUI.
+sha2 = "0.10"
 
 # App names and icons, and the apps open now; already in the lock through GPUI.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -104,6 +104,7 @@ pub struct Startup {
     #[cfg(feature = "capture")]
     pub demo_slow: Option<Duration>,
     pub running: Option<Running>,
+    pub updater: Option<Arc<crate::update::Updater>>,
     pub panel: bool,
     pub gauges: bool,
     pub pinned: bool,
@@ -123,6 +124,7 @@ impl Default for Startup {
             #[cfg(feature = "capture")]
             demo_slow: None,
             running: None,
+            updater: None,
             panel: false,
             gauges: false,
             pinned: false,
@@ -271,6 +273,10 @@ pub struct Swab {
     busy_by: BusyBy,
     bundles: HashMap<PathBuf, Option<AppLook>>,
     mac_name: Option<String>,
+
+    update: updates::UpdateState,
+    update_checked_at: Option<std::time::Instant>,
+    update_task: Option<Task<()>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -330,6 +336,10 @@ impl Swab {
             busy_by: BusyBy::Memory,
             bundles: HashMap::new(),
             mac_name: apps::mac_name(),
+
+            update: updates::UpdateState::default(),
+            update_checked_at: None,
+            update_task: None,
         };
 
         if this.startup.scan {
@@ -377,6 +387,8 @@ impl Swab {
         if stale && is_idle {
             self.start_scan(cx);
         }
+
+        self.check_for_update_if_due(cx);
     }
 
     pub fn detach(&mut self) {
@@ -1984,6 +1996,7 @@ impl Render for Swab {
         let header = self.header(colors, cx);
         let body = self.body(colors, cx);
         let footer = self.footer(colors, cx);
+        let update_row = self.update_row(colors, cx);
         let gauges = self.startup.gauges.then(|| self.gauges(colors));
         let note = self.note.clone().map(|note| {
             div()
@@ -2020,6 +2033,7 @@ impl Render for Swab {
             .children(note)
             .child(div().mx_4().border_t_1().border_color(colors.border))
             .child(body)
+            .children(update_row)
             .child(footer)
     }
 }
@@ -2666,6 +2680,10 @@ pub(crate) fn cleanup_summary(deleted: usize, trashed: usize) -> String {
 
     parts.join(" ")
 }
+
+mod updates;
+
+pub(crate) use updates::updater_for_this_copy;
 
 #[cfg(test)]
 mod tests;

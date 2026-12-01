@@ -831,3 +831,116 @@ fn a_long_result_scrolls_and_keeps_done_in_reach(cx: &mut TestAppContext) {
         "the details stop above Done"
     );
 }
+
+struct FakeGitHub {
+    calls: Mutex<Vec<String>>,
+}
+
+impl crate::update::Runner for FakeGitHub {
+    fn output(&self, program: &Path, args: &[std::ffi::OsString]) -> Result<Vec<u8>, String> {
+        let args: Vec<String> = args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{} {}", program.display(), args.join(" ")));
+        if args.contains(&"--head".to_string()) {
+            return Ok(b"HTTP/2 302\r\nlocation: https://github.com/EvanPluchart/swab/releases/tag/v2027.1.1\r\n\r\n".to_vec());
+        }
+        Err("offline".into())
+    }
+
+    fn start(&self, program: &Path, _: &[std::ffi::OsString]) -> Result<(), String> {
+        panic!("nothing starts here: {}", program.display())
+    }
+}
+
+#[gpui_kit::test]
+fn a_newer_release_shows_a_row_and_a_failed_install_keeps_this_version(cx: &mut TestAppContext) {
+    init(cx);
+
+    let home = tempfile::tempdir().unwrap();
+    let github = Arc::new(FakeGitHub {
+        calls: Mutex::new(Vec::new()),
+    });
+    let updater = crate::update::Updater {
+        runner: github.clone(),
+        bundle: home.path().join("Applications/Swab.app"),
+        current: "2026.12.1".into(),
+        temp: home.path().to_path_buf(),
+    };
+    let startup = Startup {
+        running: nothing_open(),
+        updater: Some(Arc::new(updater)),
+        ..Startup::default()
+    };
+    let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    settle(cx);
+
+    let next = swab_core::update::Version::parse("2027.1.1").unwrap();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.update, updates::UpdateState::Available(next));
+    });
+    assert!(cx.debug_bounds("update-row").is_some());
+    assert!(cx.debug_bounds("update-button").is_some());
+
+    view.update(cx, |view, cx| view.check_for_update_if_due(cx));
+    settle(cx);
+    assert_eq!(
+        github.calls.lock().unwrap().len(),
+        1,
+        "one check per six hours"
+    );
+
+    view.update(cx, |view, cx| {
+        view.phase = Phase::Cleaning(Arc::new(Cleaning {
+            stop: AtomicBool::new(false),
+            total_bytes: 0,
+            names: HashMap::new(),
+            state: Mutex::new(CleanState::default()),
+        }));
+        view.install_update(cx);
+        assert_eq!(
+            view.update,
+            updates::UpdateState::Available(next),
+            "never during a clean-up"
+        );
+        view.phase = Phase::Ready;
+        view.install_update(cx);
+    });
+    settle(cx);
+
+    view.read_with(cx, |view, _| {
+        let updates::UpdateState::Failed(version, why) = &view.update else {
+            panic!("{:?}", view.update);
+        };
+        assert_eq!(*version, next);
+        assert!(why.contains("offline"), "{why}");
+    });
+    assert!(
+        cx.debug_bounds("update-button").is_some(),
+        "it can be tried again"
+    );
+}
+
+#[gpui_kit::test]
+fn without_an_updater_nothing_asks_the_network(cx: &mut TestAppContext) {
+    init(cx);
+
+    let home = tempfile::tempdir().unwrap();
+    let startup = Startup {
+        running: nothing_open(),
+        ..Startup::default()
+    };
+    let (window, view) = open_with_root(cx, home.path().to_path_buf(), startup);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    settle(cx);
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.update, updates::UpdateState::Unknown);
+    });
+    assert!(cx.debug_bounds("update-row").is_none());
+}

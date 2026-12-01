@@ -14,3 +14,4 @@ The code carries no comments (decision D-020): names say what it does. The why t
 | [apps.md](apps.md) | App names, icons and the apps open now |
 | [tests.md](tests.md) | Testing with GPUI, and made-up homes |
 | [packaging.md](packaging.md) | The bundle, its launch check, the disk image, capture hooks |
+| [update.md](update.md) | Updates from GitHub releases: the check, the download, the swap |

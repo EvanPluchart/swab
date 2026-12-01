@@ -296,3 +296,21 @@ folders (part B, later).
   after checking the id; the default toolchain is never offered.
 - What costs a rebuild or a download, or loses data (VM disks), starts unticked; the confirmation says
   what a VM disk loses.
+
+## D-022 — Updates from GitHub releases, as Kerno
+
+The owner asked for Kerno's in-app update in Swab, before 2026.12.1 ships, so that it is the last
+version installed by hand. Kerno's updater is ported, macOS only:
+
+- When the panel opens and the last check is six hours old or more, one `HEAD` request to
+  `github.com/EvanPluchart/swab/releases/latest`, the redirect not followed, user agent `Swab/<version>`,
+  nothing else sent. No timer: Swab's cost while waiting does not change.
+- Only a `Swab.app` laid out as built, not translocated by Gatekeeper, in a folder Swab may write, checks
+  and installs. A development build, a capture or a test never asks the network.
+- A newer release shows one row in the panel. Installing takes a click, never during a clean-up: the disk
+  image and `SHA256SUMS` are downloaded into a private folder, the image's SHA-256 checked, the image
+  mounted read-only, its `Swab.app` copied beside the running one and checked (executable, bundle id,
+  version, `codesign --verify`), swapped in by rename, started with `open -n`; this Swab then quits. Any
+  failure puts everything back and says so; the running version stays.
+- The artifact name, `Swab-<version>-macos-arm64.dmg`, is the one `.github/workflows/release.yml` writes:
+  the two change together.
