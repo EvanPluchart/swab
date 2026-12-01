@@ -124,7 +124,12 @@ impl Scan {
                     .and_then(|inside| inside.components().next())
                     .map(|component| component.as_os_str().to_string_lossy().into_owned());
                 let open_by_name = rule.per_app_name
-                    && app_folder.is_some_and(|name| running.names.contains(&name));
+                    && app_folder.is_some_and(|folder| {
+                        running
+                            .names
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case(&folder))
+                    });
 
                 if app_running || open_by_bundle_id || open_by_name {
                     item.in_use = true;

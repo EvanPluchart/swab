@@ -208,12 +208,12 @@ fn remove_with_tool(tool: Tool, target: &Path, rule: &Rule, effects: &Effects) -
         return Err(refused("not directly in its rule's folder"));
     }
 
-    match tool {
+    let ran = match tool {
         Tool::Simulator => {
             if !is_device_id(name) {
                 return Err(refused("not a simulator's id"));
             }
-            (effects.command)("xcrun", &["simctl", "delete", name])
+            (effects.command)("/usr/bin/xcrun", &["simctl", "delete", name])
         }
         Tool::RustToolchain => {
             let plain = !name.is_empty()
@@ -224,9 +224,27 @@ fn remove_with_tool(tool: Tool, target: &Path, rule: &Rule, effects: &Effects) -
             if !plain || kept {
                 return Err(refused("not a toolchain Swab may remove"));
             }
-            (effects.command)("rustup", &["toolchain", "uninstall", name])
+            let rustup = rustup_program(rule);
+            (effects.command)(&rustup, &["toolchain", "uninstall", name])
         }
-    }
+    };
+
+    ran.map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => io::Error::other(format!("its tool could not be run: {error}")),
+        _ => error,
+    })
+}
+
+fn rustup_program(rule: &Rule) -> String {
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = rule.roots.first()?.ancestors().nth(2)?;
+            Some(home.join(".cargo"))
+        })
+        .unwrap_or_default();
+
+    cargo_home.join("bin/rustup").to_string_lossy().into_owned()
 }
 
 pub fn is_device_id(name: &str) -> bool {

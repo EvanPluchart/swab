@@ -918,19 +918,23 @@ fn caches_inside_apps_are_ticked_unless_their_app_is_open() {
         4000,
     );
     write(&support.join("Notes/notes.db"), 4000);
+    write(&support.join("obsidian/Cache/blob"), 4000);
 
     let mut found = scan::scan(only(home.path(), "app-data-caches"));
     assert_eq!(
         found_paths(&found.categories[0], home.path()),
         [
             "Library/Application Support/Code/Cache",
-            "Library/Application Support/Slack/Service Worker/CacheStorage"
+            "Library/Application Support/Slack/Service Worker/CacheStorage",
+            "Library/Application Support/obsidian/Cache"
         ]
     );
     assert!(found.categories[0].items.iter().all(|item| item.selected));
 
     found.mark_in_use(&swab_core::Running {
-        names: ["Code".to_string()].into_iter().collect(),
+        names: ["Code".to_string(), "Obsidian".to_string()]
+            .into_iter()
+            .collect(),
         ..Default::default()
     });
     let code = found.categories[0]
@@ -944,6 +948,12 @@ fn caches_inside_apps_are_ticked_unless_their_app_is_open() {
         .find(|item| item.path.ends_with("CacheStorage"))
         .unwrap();
     assert!(code.in_use && !code.selected);
+    let obsidian = found.categories[0]
+        .items
+        .iter()
+        .find(|item| item.path.ends_with("obsidian/Cache"))
+        .unwrap();
+    assert!(obsidian.in_use, "an app's folder name may differ in case");
     assert!(!slack.in_use && slack.selected);
     assert_eq!(slack.label.as_deref(), Some("Slack · web cache"));
 }
@@ -953,6 +963,7 @@ fn tool_caches_are_ticked_but_model_stores_wait_for_the_user() {
     let home = tempfile::tempdir().unwrap();
     write(&home.path().join(".cache/uv/wheel"), 4000);
     write(&home.path().join(".cache/huggingface/model"), 4000);
+    write(&home.path().join(".cache/puppeteer/chrome"), 4000);
 
     let found = scan::scan(only(home.path(), "tool-caches"));
     let item = |name: &str| {
@@ -965,6 +976,7 @@ fn tool_caches_are_ticked_but_model_stores_wait_for_the_user() {
 
     assert!(item("uv").selected && !item("uv").slow);
     assert!(!item("huggingface").selected && item("huggingface").slow);
+    assert!(!item("puppeteer").selected && item("puppeteer").manual);
 }
 
 #[test]
@@ -1008,9 +1020,30 @@ fn the_default_rust_toolchain_is_kept_and_the_others_go_through_rustup() {
     let outcome = clean_with(&found, &effects, &AtomicBool::new(false), &mut |_| {});
 
     assert_eq!(outcome.removed, 1);
+    let calls = calls.borrow();
+    assert_eq!(calls.len(), 1);
+    assert!(
+        calls[0]
+            .ends_with("/bin/rustup toolchain uninstall nightly-2025-01-01-aarch64-apple-darwin"),
+        "{}",
+        calls[0]
+    );
+    assert!(
+        calls[0].starts_with('/'),
+        "a menu bar app has no shell PATH"
+    );
+
+    let missing = |_: &str, _: &[&str]| Err(io::Error::from(io::ErrorKind::NotFound));
+    let effects = Effects {
+        trash: &no_trash,
+        command: &missing,
+    };
+    let outcome = clean_with(&found, &effects, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(outcome.removed, 0);
     assert_eq!(
-        *calls.borrow(),
-        ["rustup toolchain uninstall nightly-2025-01-01-aarch64-apple-darwin"]
+        outcome.failures.len(),
+        1,
+        "a tool that cannot run is a failure, not 'gone'"
     );
 }
 
@@ -1053,7 +1086,10 @@ fn simulators_are_named_from_their_plist_and_deleted_through_simctl() {
         command: &record,
     };
     clean_with(&found, &effects, &AtomicBool::new(false), &mut |_| {});
-    assert_eq!(*calls.borrow(), [format!("xcrun simctl delete {DEVICE}")]);
+    assert_eq!(
+        *calls.borrow(),
+        [format!("/usr/bin/xcrun simctl delete {DEVICE}")]
+    );
 
     found.mark_in_use(&swab_core::Running {
         bundle_ids: ["com.apple.iphonesimulator".to_string()]
