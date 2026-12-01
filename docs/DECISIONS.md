@@ -275,3 +275,24 @@ Two calls of this session: GPUI element builders (`div().px_4().gap_2()…`) are
 so they are not split step by step, but long ones are cut into named parts; and `scripts/density.py`
 measures the result (comments, one-letter names, blank lines, blocks of more than 15 lines without one).
 No behaviour changed: the tests are the same, and the disk image's layout file is byte for byte the same.
+
+## D-021 — A deeper catalogue: rules that search
+
+The owner's 500 GB disk was full after a clean-up with Swab: macOS showed 255 GB of "System Data". A
+read-only look found 133 GB that Swab did not offer. He chose to first make the catalogue deeper (part A,
+`docs/superpowers/specs/2026-12-01-swab-deeper-catalogue-design.md`), then an explorer of the largest
+folders (part B, later).
+
+- Seven rules: project build folders, caches inside apps, tool caches (`~/.cache`), Rust toolchains, iOS
+  simulators, virtual machine disks, large forgotten files.
+- A rule may search instead of listing fixed folders. A build folder counts only beside the file that makes
+  it (`target` beside `Cargo.toml`…). The search never enters `~/Library`, the Trash, hidden folders,
+  packages or links.
+- Because a searching rule's root can be the home folder, each searched item is checked again right before
+  it goes: still a folder of the same name, its project file still beside it, not a link.
+- Locks: a build folder changed in the last 15 minutes waits ("being built"); app caches wait while an app
+  of the same name, bundle name or bundle id runs; simulators and VM disks while their app runs.
+- Simulators and toolchains go through their tool (`xcrun simctl delete`, `rustup toolchain uninstall`),
+  after checking the id; the default toolchain is never offered.
+- What costs a rebuild or a download, or loses data (VM disks), starts unticked; the confirmation says
+  what a VM disk loses.

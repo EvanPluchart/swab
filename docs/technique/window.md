@@ -34,3 +34,7 @@
   again after each light or dark change, since the kit reloads its own then.
 - **The gauges** sit in three equal columns: a long detail is cut, never widens its column. Each ring is
   drawn as two arcs, since one arc over more than half a turn loses its shape.
+- **A line that waits says why**: an open app, a build of the last 15 minutes, a long download to get it
+  back, or no way back but reinstalling (`item_status`).
+- **The result screen** keeps its title on top and Done at the bottom; what went and what to do next
+  scroll between them, since a clean-up of many categories is taller than the panel.

@@ -15,3 +15,9 @@
   stand-in.
 - **What went** is counted per rule (`Outcome::by_rule`) for the result screen; what went to the Trash
   is counted apart, since it is not free until the Trash is emptied.
+- **A searched item is checked again** (`search::still_matches`): still a folder of the rule's name with
+  its project file beside it, or still a large file, never under a skipped folder. A searching rule's root
+  can be the home folder, so being inside it proves little.
+- **Commands** go only for an item directly in its rule's root whose name is a device id (five hex groups)
+  or a toolchain name (letters, digits, `.`, `_`, `-`) that is not kept. Tests pass a stand-in
+  (`Effects::command`) and never run a tool.

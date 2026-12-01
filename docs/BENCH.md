@@ -17,6 +17,21 @@ private bytes (a slip, fixed before the first release): the clone check costs ab
 v2 shares the folders still to read between 3 threads, so one big item (a 7 GB store) no longer runs
 on one thread; one `lstat` per entry, plus one `getattrlist` per file only where clones happen.
 
+## Deeper catalogue (part A, 2026-12-01)
+
+`scan_time` on this Mac, release build, warm cache. Other apps kept the machine busy (load average shown).
+
+| | Before part A | Part A, search on one thread | Part A, search on three threads |
+| --- | --- | --- | --- |
+| Whole scan | 0.37–0.46 s (1.0 s cold) | 21–35 s (load 10–16) | 16.8–17.9 s (load 19–27), 11.2–11.7 s (load 11–12) |
+| Found | 1.9 GB in 3 categories | 133 GB in 10 categories | same |
+
+At load 11, 6.5–6.9 s go to the project build folders (walk of the home folder, then the size of
+43 GB of `target/` and `node_modules`), 4.7 s to the simulators (13 GB), 2 s to the app-data caches,
+2.5 s to `~/.cache`. A first version took over ten minutes: for each entry of a folder it looked for the
+project file among all the entries before checking the entry's own name. The target was under 15 s;
+categories show in the panel as each one is done.
+
 ## Sizes that come back
 
 | Item | v1 | v2 |

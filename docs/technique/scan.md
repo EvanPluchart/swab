@@ -24,3 +24,8 @@
 - Items with no size are not listed; items are sorted largest first.
 - **A category's tick** (`Category::ticked`) counts only items that can be ticked: `Some(true)` all
   ticked, `Some(false)` none, `None` some.
+- **Searching rules** (`search.rs`) walk their roots on the same three threads, sharing the folders still
+  to read. A folder's own name is checked before its siblings are looked at for a project file: the other
+  way round costs entries × entries in a big folder. A found build folder is not entered again.
+- **Being built.** A build folder whose newest change is under 15 minutes old is locked (`being_built`):
+  a `cargo` or `npm` run is probably writing to it.
