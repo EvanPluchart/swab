@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_kit::{TestAppContext, VisualTestContext};
@@ -24,6 +23,7 @@ fn category(safety: Safety, action: Action, sizes: &[u64]) -> Category {
             exclude: &[],
             manual: &[],
             filter: None,
+            ..Rule::default()
         },
         items: sizes
             .iter()
@@ -35,7 +35,9 @@ fn category(safety: Safety, action: Action, sizes: &[u64]) -> Category {
                 modified: None,
                 selected: safety == Safety::Safe,
                 manual: false,
+                slow: false,
                 in_use: false,
+                being_built: false,
             })
             .collect(),
         skipped: vec![],
@@ -89,8 +91,8 @@ fn home_with_two_files() -> (tempfile::TempDir, Vec<PathBuf>) {
     (home, files)
 }
 
-fn nothing_open() -> Option<HashSet<String>> {
-    Some(HashSet::new())
+fn nothing_open() -> Option<Running> {
+    Some(Running::default())
 }
 
 #[gpui_kit::test]
@@ -373,7 +375,10 @@ fn an_open_apps_cache_is_locked_and_says_why(cx: &mut TestAppContext) {
 
     let (home, files) = home_with_two_files();
     let startup = Startup {
-        running: Some(["com.example.tool".to_string()].into_iter().collect()),
+        running: Some(Running {
+            bundle_ids: ["com.example.tool".to_string()].into_iter().collect(),
+            ..Running::default()
+        }),
         expand: Some("app-caches".into()),
         ..Startup::default()
     };

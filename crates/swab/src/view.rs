@@ -20,10 +20,10 @@ use gpui_kit::{
     list, px, relative,
 };
 use swab_core::catalog::{self, Action, Safety};
-use swab_core::clean::{Progress as CleanProgress, clean_with, system_trash};
+use swab_core::clean::{Progress as CleanProgress, clean_with, system_effects};
 use swab_core::disk::{self, Space};
 use swab_core::scan::{Event, THREADS, scan_with};
-use swab_core::{Category, Item, Scan, format};
+use swab_core::{Category, Item, Running, Scan, format};
 
 use crate::apps;
 use crate::brand;
@@ -103,7 +103,7 @@ pub struct Startup {
     pub demo_clean: bool,
     #[cfg(feature = "capture")]
     pub demo_slow: Option<Duration>,
-    pub running: Option<HashSet<String>>,
+    pub running: Option<Running>,
     pub panel: bool,
     pub gauges: bool,
     pub pinned: bool,
@@ -153,7 +153,7 @@ enum Row {
 struct Live {
     looking: Option<PathBuf>,
     arrived: Vec<Category>,
-    running: Option<HashSet<String>>,
+    running: Option<Running>,
     finished: bool,
 }
 
@@ -241,7 +241,7 @@ pub struct Swab {
     phase: Phase,
     looking: Option<PathBuf>,
     scanned_at: Option<SystemTime>,
-    running: HashSet<String>,
+    running: Running,
 
     expanded: HashSet<usize>,
     explained: HashSet<usize>,
@@ -300,7 +300,7 @@ impl Swab {
             phase: Phase::Ready,
             looking: None,
             scanned_at: None,
-            running: HashSet::new(),
+            running: Running::default(),
 
             expanded: HashSet::new(),
             explained: HashSet::new(),
@@ -858,7 +858,7 @@ impl Swab {
         let (mut deleted, mut trashed) = (0, 0);
         for (rule, _) in self.scan.selected() {
             match rule.action {
-                Action::Delete => deleted += 1,
+                Action::Delete | Action::Command(_) => deleted += 1,
                 Action::Trash => trashed += 1,
             }
         }
@@ -980,7 +980,7 @@ impl Swab {
                 }
             };
 
-            let outcome = clean_with(&scan, &system_trash, &shared.stop, &mut report_progress);
+            let outcome = clean_with(&scan, &system_effects(), &shared.stop, &mut report_progress);
 
             let failures = outcome
                 .failures
@@ -1093,8 +1093,8 @@ impl Swab {
     }
 
     fn item_name(&self, category: &Category, item: &Item) -> String {
-        if let Some(label) = item.label {
-            return label.to_string();
+        if let Some(label) = &item.label {
+            return label.clone();
         }
 
         if category.rule.per_app

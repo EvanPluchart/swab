@@ -1,5 +1,6 @@
-use std::collections::HashSet;
 use std::path::Path;
+
+use swab_core::Running;
 
 #[derive(Clone, Debug)]
 pub struct AppInfo {
@@ -8,19 +9,35 @@ pub struct AppInfo {
 }
 
 #[cfg(target_os = "macos")]
-pub fn running() -> HashSet<String> {
+pub fn running() -> Running {
     use objc2_app_kit::NSWorkspace;
 
-    NSWorkspace::sharedWorkspace()
-        .runningApplications()
-        .iter()
-        .filter_map(|app| app.bundleIdentifier().map(|id| id.to_string()))
-        .collect()
+    let mut running = Running::default();
+    for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+        if let Some(id) = app.bundleIdentifier() {
+            running.bundle_ids.insert(id.to_string());
+        }
+        if let Some(name) = app.localizedName() {
+            running.names.insert(name.to_string());
+        }
+        for url in [app.bundleURL(), app.executableURL()].into_iter().flatten() {
+            let stem = url.path().and_then(|path| {
+                Path::new(&path.to_string())
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+            });
+            if let Some(stem) = stem {
+                running.names.insert(stem);
+            }
+        }
+    }
+
+    running
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn running() -> HashSet<String> {
-    HashSet::new()
+pub fn running() -> Running {
+    Running::default()
 }
 
 #[cfg(target_os = "macos")]
@@ -188,6 +205,8 @@ mod tests {
         assert_eq!(&png[1..4], b"PNG");
 
         assert!(resolve("com.example.not-an-app").is_none());
-        assert!(running().contains("com.apple.finder"));
+        let running = running();
+        assert!(running.bundle_ids.contains("com.apple.finder"));
+        assert!(running.names.contains("Finder"));
     }
 }

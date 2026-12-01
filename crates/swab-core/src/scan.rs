@@ -5,19 +5,33 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-use crate::catalog::{Mode, Rule, Safety};
+use crate::catalog::{Action, Mode, Rule, Safety, Tool};
+use crate::search;
 
 pub const THREADS: usize = 3;
 
 #[derive(Clone, Debug)]
 pub struct Item {
     pub path: PathBuf,
-    pub label: Option<&'static str>,
+    pub label: Option<String>,
     pub size: u64,
     pub modified: Option<SystemTime>,
     pub selected: bool,
     pub manual: bool,
+    pub slow: bool,
     pub in_use: bool,
+    pub being_built: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Running {
+    pub bundle_ids: HashSet<String>,
+    pub names: HashSet<String>,
+}
+
+pub fn keeps(kept: &[String], name: &str) -> bool {
+    kept.iter()
+        .any(|kept_name| name == kept_name || name.starts_with(&format!("{kept_name}-")))
 }
 
 #[derive(Clone, Debug)]
@@ -90,17 +104,29 @@ impl Scan {
             .filter(|(_, item)| item.selected && !item.in_use)
     }
 
-    pub fn mark_in_use(&mut self, bundle_ids: &HashSet<String>) {
-        let per_app_categories = self
-            .categories
-            .iter_mut()
-            .filter(|category| category.rule.per_app);
+    pub fn mark_in_use(&mut self, running: &Running) {
+        for category in &mut self.categories {
+            let rule = &category.rule;
+            let app_running = rule
+                .locked_by
+                .iter()
+                .any(|bundle_id| running.bundle_ids.contains(*bundle_id));
 
-        for category in per_app_categories {
             for item in &mut category.items {
-                let named = item.path.file_name().and_then(|name| name.to_str());
+                let folder_name = item.path.file_name().and_then(|name| name.to_str());
+                let open_by_bundle_id = rule.per_app
+                    && folder_name.is_some_and(|name| running.bundle_ids.contains(name));
 
-                if named.is_some_and(|name| bundle_ids.contains(name)) {
+                let app_folder = rule
+                    .roots
+                    .iter()
+                    .find_map(|root| item.path.strip_prefix(root).ok())
+                    .and_then(|inside| inside.components().next())
+                    .map(|component| component.as_os_str().to_string_lossy().into_owned());
+                let open_by_name = rule.per_app_name
+                    && app_folder.is_some_and(|name| running.names.contains(&name));
+
+                if app_running || open_by_bundle_id || open_by_name {
                     item.in_use = true;
                     item.selected = false;
                 }
@@ -144,28 +170,65 @@ pub fn scan_with(rules: Vec<Rule>, threads: usize, on: &(dyn Fn(Event) + Sync)) 
 struct Job {
     path: PathBuf,
     meta: Metadata,
-    label: Option<&'static str>,
+    label: Option<String>,
     manual: bool,
+    slow: bool,
 }
 
 fn scan_rule(rule: Rule, now: SystemTime, threads: usize, on: &(dyn Fn(Event) + Sync)) -> Category {
     let mut jobs = Vec::new();
     let mut skipped = Vec::new();
 
+    if let Mode::Search(search) = &rule.mode {
+        for found in search::find(search, &rule.roots, now, &mut skipped) {
+            jobs.push(Job {
+                path: found.path,
+                meta: found.meta,
+                label: found.label,
+                manual: false,
+                slow: false,
+            });
+        }
+    }
+
     for (index, root) in rule.roots.iter().enumerate() {
         let Ok(meta) = fs::symlink_metadata(root) else {
             continue;
         };
+
+        if rule.mode == Mode::Paths {
+            if !meta.is_symlink() {
+                let label = rule
+                    .labels
+                    .get(index)
+                    .map(|label| label.to_string())
+                    .or_else(|| {
+                        root.file_stem()
+                            .map(|stem| stem.to_string_lossy().into_owned())
+                    });
+                jobs.push(Job {
+                    path: root.clone(),
+                    meta,
+                    label,
+                    manual: false,
+                    slow: false,
+                });
+            }
+            continue;
+        }
+
         if !meta.is_dir() {
             continue;
         }
 
-        match rule.mode {
+        match &rule.mode {
+            Mode::Search(_) | Mode::Paths => {}
             Mode::Whole => jobs.push(Job {
                 path: root.clone(),
                 meta,
-                label: rule.labels.get(index).copied(),
+                label: rule.labels.get(index).map(|label| label.to_string()),
                 manual: false,
+                slow: false,
             }),
             Mode::Children => {
                 let Ok(entries) = fs::read_dir(root) else {
@@ -175,7 +238,15 @@ fn scan_rule(rule: Rule, now: SystemTime, threads: usize, on: &(dyn Fn(Event) + 
 
                 for entry in entries.flatten() {
                     let name = entry.file_name();
-                    if rule.exclude.iter().any(|excluded| name == *excluded) {
+                    let not_a_device = rule.action == Action::Command(Tool::Simulator)
+                        && !crate::clean::is_device_id(&name.to_string_lossy());
+                    if not_a_device {
+                        continue;
+                    }
+
+                    let excluded = rule.exclude.iter().any(|excluded| name == *excluded);
+                    let kept = keeps(&rule.keep, &name.to_string_lossy());
+                    if excluded || kept {
                         continue;
                     }
 
@@ -190,11 +261,17 @@ fn scan_rule(rule: Rule, now: SystemTime, threads: usize, on: &(dyn Fn(Event) + 
                     }
 
                     let manual = rule.manual.iter().any(|manual_name| name == *manual_name);
+                    let slow = rule.slow.iter().any(|slow_name| name == *slow_name);
+                    let label = match rule.action {
+                        Action::Command(Tool::Simulator) => search::simulator_label(&path),
+                        _ => None,
+                    };
                     jobs.push(Job {
                         path,
                         meta,
-                        label: None,
+                        label,
                         manual,
+                        slow,
                     });
                 }
             }
@@ -205,10 +282,23 @@ fn scan_rule(rule: Rule, now: SystemTime, threads: usize, on: &(dyn Fn(Event) + 
     let (mut items, more_skipped) = measure_all(&jobs, rule.clones, threads, on);
     skipped.extend(more_skipped);
 
+    let recent_lock = match &rule.mode {
+        Mode::Search(search) => search.recent_lock,
+        _ => None,
+    };
+
     for (item, job) in items.iter_mut().zip(&jobs) {
-        item.label = job.label;
+        item.label = job.label.clone();
         item.manual = job.manual;
-        item.selected = selected && !job.manual;
+        item.slow = job.slow;
+
+        let age = item
+            .modified
+            .and_then(|modified| now.duration_since(modified).ok());
+        item.being_built = recent_lock.zip(age).is_some_and(|(lock, age)| age < lock);
+        item.in_use = item.being_built;
+
+        item.selected = selected && !job.manual && !job.slow && !item.being_built;
     }
 
     items.retain(|item| item.size > 0);
@@ -393,7 +483,9 @@ fn measure_all(
             modified: total.newest[index],
             selected: false,
             manual: false,
+            slow: false,
             in_use: false,
+            being_built: false,
         })
         .collect();
 

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use std::sync::atomic::{AtomicBool, Ordering};
 use swab_core::catalog::{self, Action, Mode, Rule, Safety};
 
-use swab_core::clean::{Outcome, check_inside, clean_with};
+use swab_core::clean::{Effects, Outcome, check_inside, clean_with};
 use swab_core::scan;
 
 fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec<PathBuf>) -> Rule {
@@ -28,11 +28,20 @@ fn rule(id: &'static str, safety: Safety, action: Action, mode: Mode, roots: Vec
         exclude: &[],
         manual: &[],
         filter: None,
+        ..Rule::default()
     }
 }
 
+fn no_command(program: &str, arguments: &[&str]) -> io::Result<()> {
+    panic!("no command should run here: {program} {arguments:?}")
+}
+
 fn run(scan: &swab_core::Scan, trash: &dyn Fn(&Path) -> io::Result<()>) -> Outcome {
-    clean_with(scan, trash, &AtomicBool::new(false), &mut |_| {})
+    let effects = Effects {
+        trash,
+        command: &no_command,
+    };
+    clean_with(scan, &effects, &AtomicBool::new(false), &mut |_| {})
 }
 
 fn write(path: &Path, bytes: usize) {
@@ -403,12 +412,15 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
         assert!(!rule.roots.is_empty(), "{}", rule.id);
 
         for root in &rule.roots {
-            assert!(
-                root.starts_with(home) && root != home,
-                "{}: {}",
-                rule.id,
-                root.display()
-            );
+            assert!(root.starts_with(home), "{}: {}", rule.id, root.display());
+
+            if root == home {
+                let Mode::Search(search) = &rule.mode else {
+                    panic!("{}: only a search may start from the home folder", rule.id);
+                };
+                assert!(search.skip.contains(&home.join("Library")), "{}", rule.id);
+                assert!(search.recent_lock.is_some(), "{}", rule.id);
+            }
 
             if rule.id != "app-caches"
                 && let Ok(rest) = root.strip_prefix(&caches.roots[0])
@@ -422,12 +434,28 @@ fn the_catalogue_stays_in_the_home_folder_and_never_overlaps() {
             }
         }
 
-        assert_eq!(
-            rule.safety == Safety::Review,
-            rule.action == Action::Trash || rule.id == "trash",
-            "{}",
-            rule.id
-        );
+        let reviewed_removal = match rule.action {
+            Action::Trash => "to the Trash",
+            Action::Command(_) => "through its tool",
+            Action::Delete if rule.safety == Safety::Review => "for good",
+            Action::Delete => "regenerates",
+        };
+        let expected = match rule.id {
+            "trash" | "build-folders" | "vm-disks" => "for good",
+            "rust-toolchains" | "simulators" => "through its tool",
+            "xcode-archives" | "old-downloads" | "large-files" => "to the Trash",
+            _ => "regenerates",
+        };
+        assert_eq!(reviewed_removal, expected, "{}", rule.id);
+
+        if rule.action != Action::Delete || rule.safety == Safety::Review {
+            assert_eq!(
+                rule.safety,
+                Safety::Review,
+                "{} must start unticked",
+                rule.id
+            );
+        }
     }
 }
 
@@ -540,7 +568,10 @@ fn open_apps_caches_are_unticked_and_locked() {
         .collect();
 
     let mut found = scan::scan(rules);
-    found.mark_in_use(&["com.example.open".to_string()].into_iter().collect());
+    found.mark_in_use(&swab_core::Running {
+        bundle_ids: ["com.example.open".to_string()].into_iter().collect(),
+        ..Default::default()
+    });
 
     let category = &mut found.categories[0];
     let open = |category: &swab_core::Category| {
@@ -595,7 +626,11 @@ fn a_stopped_clean_up_leaves_what_it_did_not_reach() {
 
     let stop = AtomicBool::new(false);
     let mut seen = Vec::new();
-    let outcome = clean_with(&found, &no_trash, &stop, &mut |progress| {
+    let effects = Effects {
+        trash: &no_trash,
+        command: &no_command,
+    };
+    let outcome = clean_with(&found, &effects, &stop, &mut |progress| {
         seen.push((progress.done, progress.total));
         if progress.done == 2 {
             stop.store(true, Ordering::Relaxed);
@@ -746,7 +781,7 @@ fn a_cloned_pnpm_store_frees_nothing_in_the_real_catalogue() {
         .categories
         .iter()
         .flat_map(|category| &category.items)
-        .find(|item| item.label == Some("pnpm"))
+        .find(|item| item.label.as_deref() == Some("pnpm"))
         .map_or(0, |item| item.size);
     assert!(
         store_size < 50_000,
