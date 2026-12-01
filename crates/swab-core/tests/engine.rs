@@ -902,6 +902,25 @@ fn a_build_folder_changed_in_the_last_quarter_hour_is_locked() {
         .unwrap();
     assert!(building.being_built && building.in_use && !building.selected);
 
+    let during_the_scan = SystemTime::now() + Duration::from_secs(5);
+    fs::File::open(
+        home.path()
+            .join("projects/b/node_modules/dep/node_modules/inner/index.js"),
+    )
+    .unwrap()
+    .set_modified(during_the_scan)
+    .unwrap();
+    let found_again = scan::scan(only(home.path(), "build-folders"));
+    let written_while_scanning = found_again.categories[0]
+        .items
+        .iter()
+        .find(|item| item.path.ends_with("b/node_modules"))
+        .unwrap();
+    assert!(
+        written_while_scanning.being_built,
+        "a change after the scan began is a build too"
+    );
+
     let outcome = run(&found, &no_trash);
     assert_eq!(outcome.removed, 1);
     assert!(home.path().join("projects/a/target/debug/fresh").exists());

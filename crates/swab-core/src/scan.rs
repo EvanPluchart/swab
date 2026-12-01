@@ -299,7 +299,7 @@ fn scan_rule(rule: Rule, now: SystemTime, threads: usize, on: &(dyn Fn(Event) + 
 
         let age = item
             .modified
-            .and_then(|modified| now.duration_since(modified).ok());
+            .map(|modified| now.duration_since(modified).unwrap_or_default());
         item.being_built = recent_lock.zip(age).is_some_and(|(lock, age)| age < lock);
         item.in_use = item.being_built;
 
