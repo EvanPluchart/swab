@@ -6747,7 +6747,7 @@ dependencies = [
 
 [[package]]
 name = "swab"
-version = "2026.11.1"
+version = "2026.12.1"
 dependencies = [
  "futures-channel",
  "futures-util",
@@ -6762,7 +6762,7 @@ dependencies = [
 
 [[package]]
 name = "swab-core"
-version = "2026.11.1"
+version = "2026.12.1"
 dependencies = [
  "libc",
  "objc2-foundation 0.3.2",
