@@ -788,3 +788,354 @@ fn a_cloned_pnpm_store_frees_nothing_in_the_real_catalogue() {
         "a cloned store frees nothing: {store_size}"
     );
 }
+
+const LONG_AGO: Duration = Duration::from_secs(40 * 86_400);
+
+fn age(path: &Path, when: SystemTime) {
+    if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.is_symlink()) {
+        for entry in fs::read_dir(path).unwrap().flatten() {
+            age(&entry.path(), when);
+        }
+    }
+    if !fs::symlink_metadata(path).unwrap().is_symlink() {
+        fs::File::open(path).unwrap().set_modified(when).unwrap();
+    }
+}
+
+fn only(home: &Path, id: &str) -> Vec<Rule> {
+    catalog::macos(home)
+        .into_iter()
+        .filter(|rule| rule.id == id)
+        .collect()
+}
+
+fn found_paths(category: &swab_core::Category, home: &Path) -> Vec<String> {
+    let mut paths: Vec<String> = category
+        .items
+        .iter()
+        .map(|item| item.path.strip_prefix(home).unwrap().display().to_string())
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn build_projects(home: &Path) {
+    write(&home.join("projects/a/Cargo.toml"), 10);
+    write(&home.join("projects/a/target/debug/app"), 4000);
+    write(&home.join("projects/b/package.json"), 10);
+    write(
+        &home.join("projects/b/node_modules/dep/node_modules/inner/index.js"),
+        4000,
+    );
+    write(&home.join("projects/c/target/notes.txt"), 4000);
+    write(&home.join("projects/d/build/report.pdf"), 4000);
+    write(&home.join("Library/p/Cargo.toml"), 10);
+    write(&home.join("Library/p/target/debug/app"), 4000);
+    write(&home.join("projects/f/Cargo.toml"), 10);
+    std::os::unix::fs::symlink(
+        home.join("projects/a/target"),
+        home.join("projects/f/target"),
+    )
+    .unwrap();
+    age(home, SystemTime::now() - LONG_AGO);
+}
+
+#[test]
+fn build_folders_are_found_only_beside_their_project_file() {
+    let home = tempfile::tempdir().unwrap();
+    build_projects(home.path());
+
+    let found = scan::scan(only(home.path(), "build-folders"));
+    let category = &found.categories[0];
+
+    assert_eq!(
+        found_paths(category, home.path()),
+        ["projects/a/target", "projects/b/node_modules"]
+    );
+    let mut labels: Vec<_> = category
+        .items
+        .iter()
+        .map(|item| item.label.clone().unwrap())
+        .collect();
+    labels.sort();
+    assert_eq!(labels, ["a · Rust build", "b · Node packages"]);
+    assert!(
+        category
+            .items
+            .iter()
+            .all(|item| !item.selected && !item.in_use)
+    );
+}
+
+#[test]
+fn a_searched_item_is_checked_again_before_it_goes() {
+    let home = tempfile::tempdir().unwrap();
+    build_projects(home.path());
+
+    let mut found = scan::scan(only(home.path(), "build-folders"));
+    found.categories[0].set_all(true);
+    fs::remove_file(home.path().join("projects/a/Cargo.toml")).unwrap();
+
+    let outcome = run(&found, &no_trash);
+
+    assert_eq!(outcome.removed, 1);
+    assert_eq!(outcome.failures.len(), 1);
+    assert!(home.path().join("projects/a/target/debug/app").exists());
+    assert!(!home.path().join("projects/b/node_modules").exists());
+    assert!(home.path().join("projects/b/package.json").exists());
+}
+
+#[test]
+fn a_build_folder_changed_in_the_last_quarter_hour_is_locked() {
+    let home = tempfile::tempdir().unwrap();
+    build_projects(home.path());
+    write(&home.path().join("projects/a/target/debug/fresh"), 10);
+
+    let mut found = scan::scan(only(home.path(), "build-folders"));
+    let category = &mut found.categories[0];
+    category.set_all(true);
+
+    let building = category
+        .items
+        .iter()
+        .find(|item| item.path.ends_with("a/target"))
+        .unwrap();
+    assert!(building.being_built && building.in_use && !building.selected);
+
+    let outcome = run(&found, &no_trash);
+    assert_eq!(outcome.removed, 1);
+    assert!(home.path().join("projects/a/target/debug/fresh").exists());
+}
+
+#[test]
+fn caches_inside_apps_are_ticked_unless_their_app_is_open() {
+    let home = tempfile::tempdir().unwrap();
+    let support = home.path().join("Library/Application Support");
+    write(&support.join("Code/Cache/blob"), 4000);
+    write(&support.join("Code/User/settings.json"), 4000);
+    write(
+        &support.join("Slack/Service Worker/CacheStorage/blob"),
+        4000,
+    );
+    write(&support.join("Notes/notes.db"), 4000);
+
+    let mut found = scan::scan(only(home.path(), "app-data-caches"));
+    assert_eq!(
+        found_paths(&found.categories[0], home.path()),
+        [
+            "Library/Application Support/Code/Cache",
+            "Library/Application Support/Slack/Service Worker/CacheStorage"
+        ]
+    );
+    assert!(found.categories[0].items.iter().all(|item| item.selected));
+
+    found.mark_in_use(&swab_core::Running {
+        names: ["Code".to_string()].into_iter().collect(),
+        ..Default::default()
+    });
+    let code = found.categories[0]
+        .items
+        .iter()
+        .find(|item| item.path.ends_with("Code/Cache"))
+        .unwrap();
+    let slack = found.categories[0]
+        .items
+        .iter()
+        .find(|item| item.path.ends_with("CacheStorage"))
+        .unwrap();
+    assert!(code.in_use && !code.selected);
+    assert!(!slack.in_use && slack.selected);
+    assert_eq!(slack.label.as_deref(), Some("Slack · web cache"));
+}
+
+#[test]
+fn tool_caches_are_ticked_but_model_stores_wait_for_the_user() {
+    let home = tempfile::tempdir().unwrap();
+    write(&home.path().join(".cache/uv/wheel"), 4000);
+    write(&home.path().join(".cache/huggingface/model"), 4000);
+
+    let found = scan::scan(only(home.path(), "tool-caches"));
+    let item = |name: &str| {
+        found.categories[0]
+            .items
+            .iter()
+            .find(|item| item.path.ends_with(name))
+            .unwrap()
+    };
+
+    assert!(item("uv").selected && !item("uv").slow);
+    assert!(!item("huggingface").selected && item("huggingface").slow);
+}
+
+#[test]
+fn the_default_rust_toolchain_is_kept_and_the_others_go_through_rustup() {
+    let home = tempfile::tempdir().unwrap();
+    let rustup = home.path().join(".rustup");
+    fs::create_dir_all(&rustup).unwrap();
+    fs::write(
+        rustup.join("settings.toml"),
+        "version = \"12\"\ndefault_toolchain = \"stable\"\n",
+    )
+    .unwrap();
+    write(
+        &rustup.join("toolchains/stable-aarch64-apple-darwin/bin/cargo"),
+        4000,
+    );
+    write(
+        &rustup.join("toolchains/nightly-2025-01-01-aarch64-apple-darwin/bin/cargo"),
+        4000,
+    );
+
+    let mut found = scan::scan(only(home.path(), "rust-toolchains"));
+    assert_eq!(
+        found_paths(&found.categories[0], home.path()),
+        [".rustup/toolchains/nightly-2025-01-01-aarch64-apple-darwin"]
+    );
+    assert!(!found.categories[0].items[0].selected);
+
+    found.categories[0].set_all(true);
+    let calls = RefCell::new(Vec::new());
+    let record = |program: &str, arguments: &[&str]| {
+        calls
+            .borrow_mut()
+            .push(format!("{program} {}", arguments.join(" ")));
+        Ok(())
+    };
+    let effects = Effects {
+        trash: &no_trash,
+        command: &record,
+    };
+    let outcome = clean_with(&found, &effects, &AtomicBool::new(false), &mut |_| {});
+
+    assert_eq!(outcome.removed, 1);
+    assert_eq!(
+        *calls.borrow(),
+        ["rustup toolchain uninstall nightly-2025-01-01-aarch64-apple-darwin"]
+    );
+}
+
+const DEVICE: &str = "0A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D";
+
+#[test]
+fn simulators_are_named_from_their_plist_and_deleted_through_simctl() {
+    let home = tempfile::tempdir().unwrap();
+    let devices = home.path().join("Library/Developer/CoreSimulator/Devices");
+    write(&devices.join(DEVICE).join("data/blob"), 4000);
+    fs::write(
+        devices.join(DEVICE).join("device.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>name</key><string>iPhone 16</string>
+<key>runtime</key><string>com.apple.CoreSimulator.SimRuntime.iOS-18-2</string>
+</dict></plist>"#,
+    )
+    .unwrap();
+    write(&devices.join("device_set.plist"), 10);
+    write(&devices.join("not-a-device/blob"), 4000);
+
+    let mut found = scan::scan(only(home.path(), "simulators"));
+    let items = &found.categories[0].items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].label.as_deref(), Some("iPhone 16 · iOS 18.2"));
+    assert!(!items[0].selected);
+
+    found.categories[0].set_all(true);
+    let calls = RefCell::new(Vec::new());
+    let record = |program: &str, arguments: &[&str]| {
+        calls
+            .borrow_mut()
+            .push(format!("{program} {}", arguments.join(" ")));
+        Ok(())
+    };
+    let effects = Effects {
+        trash: &no_trash,
+        command: &record,
+    };
+    clean_with(&found, &effects, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(*calls.borrow(), [format!("xcrun simctl delete {DEVICE}")]);
+
+    found.mark_in_use(&swab_core::Running {
+        bundle_ids: ["com.apple.iphonesimulator".to_string()]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    });
+    assert!(found.categories[0].items[0].in_use);
+
+    assert!(swab_core::clean::is_device_id(DEVICE));
+    for name in [
+        "not-a-device",
+        "0A1B2C3D-4E5F-6A7B-8C9D",
+        "../0A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D",
+    ] {
+        assert!(!swab_core::clean::is_device_id(name), "{name}");
+    }
+}
+
+#[test]
+fn a_virtual_machine_disk_waits_unticked_and_only_its_file_goes() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home
+        .path()
+        .join("Library/Containers/com.docker.docker/Data/vms/0/data");
+    write(&data.join("Docker.raw"), 8000);
+    write(&data.join("other.json"), 10);
+
+    let mut found = scan::scan(only(home.path(), "vm-disks"));
+    let items = &found.categories[0].items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].label.as_deref(), Some("Docker Desktop"));
+    assert!(!items[0].selected);
+
+    found.categories[0].set_all(true);
+    let mut running = found.clone();
+    running.mark_in_use(&swab_core::Running {
+        bundle_ids: ["com.docker.docker".to_string()].into_iter().collect(),
+        ..Default::default()
+    });
+    assert_eq!(run(&running, &no_trash).removed, 0);
+    assert!(data.join("Docker.raw").exists());
+
+    assert_eq!(run(&found, &no_trash).removed, 1);
+    assert!(!data.join("Docker.raw").exists());
+    assert!(data.join("other.json").exists());
+}
+
+fn large_files_rule(home: &Path) -> Vec<Rule> {
+    let mut rules = only(home, "large-files");
+    if let Mode::Search(search) = &mut rules[0].mode {
+        search.large_files.as_mut().unwrap().at_least = 1000;
+    }
+    rules
+}
+
+#[test]
+fn large_forgotten_files_skip_packages_builds_installers_and_icloud() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    write(&home.join("Downloads/old.mov"), 2000);
+    write(&home.join("Downloads/small.mov"), 100);
+    write(&home.join("Downloads/old.dmg"), 2000);
+    write(&home.join("Downloads/Film.fcpbundle/media.mov"), 2000);
+    write(&home.join("Downloads/proj/Cargo.toml"), 10);
+    write(&home.join("Downloads/proj/target/big.bin"), 2000);
+    write(&home.join("Documents/deep/old.iso"), 2000);
+    age(home, SystemTime::now() - Duration::from_secs(100 * 86_400));
+    write(&home.join("Downloads/new.mov"), 2000);
+
+    let found = scan::scan(large_files_rule(home));
+    assert_eq!(
+        found_paths(&found.categories[0], home),
+        ["Documents/deep/old.iso", "Downloads/old.mov"]
+    );
+    assert!(found.categories[0].items.iter().all(|item| !item.selected));
+
+    fs::create_dir_all(home.join("Library/Mobile Documents/com~apple~CloudDocs/Documents"))
+        .unwrap();
+    let found = scan::scan(large_files_rule(home));
+    assert_eq!(
+        found_paths(&found.categories[0], home),
+        ["Downloads/old.mov"]
+    );
+}
