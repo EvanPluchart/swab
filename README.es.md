@@ -108,7 +108,9 @@ cuenta.
 - **Los tamaños son lo que se libera al borrar.** Un archivo que también tiene un enlace físico, o un clon
   (como instala pnpm sus paquetes), fuera del elemento no cuenta. La pantalla de resultado compara la
   cifra de Swab con el espacio libre que indica macOS.
-- **Nada sale de tu Mac.** Swab no hace ninguna petición de red: sin cuenta y sin telemetría.
+- **Nada de tu Mac sale de él.** Sin cuenta y sin telemetría. La única petición de red es la búsqueda de
+  actualizaciones: al abrir el panel, como mucho cada seis horas, Swab pregunta a GitHub por su última
+  versión, indicando solo la suya.
 
 ## Compilar desde el código fuente
 

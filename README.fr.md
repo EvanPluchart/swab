@@ -109,7 +109,9 @@ ne les quitte pas et ne nettoie jamais de lui-même.
 - **Les tailles sont ce que la suppression libère.** Un fichier qui a aussi un lien physique, ou un
   clone (comme pnpm installe ses paquets), en dehors de l'élément ne compte pas. L'écran de résultat
   compare le chiffre de Swab à l'espace libre mesuré par macOS.
-- **Rien ne quitte votre Mac.** Swab ne fait aucune requête réseau : pas de compte, pas de télémétrie.
+- **Rien sur votre Mac n'en sort.** Pas de compte, pas de télémétrie. La seule requête réseau est la
+  recherche de mise à jour : à l'ouverture du panneau, au plus toutes les six heures, Swab demande à GitHub
+  sa dernière version, en ne donnant que la sienne.
 
 ## Compiler depuis les sources
 

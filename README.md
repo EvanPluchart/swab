@@ -105,7 +105,9 @@ own.
 - **Sizes are what removing frees.** A file also hard-linked, or cloned (as pnpm installs packages),
   outside the item does not count. The result screen compares Swab's figure with the free space macOS
   reports.
-- **Nothing leaves your Mac.** Swab makes no network request: no account, no telemetry.
+- **Nothing about your Mac leaves it.** No account, no telemetry. The only network request is the update
+  check: when the panel opens, at most every six hours, Swab asks GitHub for its latest release, naming
+  only its own version.
 
 ## Build from source
 
