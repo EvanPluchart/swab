@@ -16,7 +16,7 @@ macro_rules! icon {
     };
 }
 
-const ICONS: [(&str, &[u8]); 9] = [
+const ICONS: [(&str, &[u8]); 15] = [
     icon!("laptop"),
     icon!("trash"),
     icon!("app-window"),
@@ -26,6 +26,12 @@ const ICONS: [(&str, &[u8]); 9] = [
     icon!("package"),
     icon!("download"),
     icon!("file"),
+    icon!("folder-code"),
+    icon!("database"),
+    icon!("wrench"),
+    icon!("smartphone"),
+    icon!("hard-drive"),
+    icon!("file-box"),
 ];
 
 impl AssetSource for Assets {
@@ -57,6 +63,13 @@ pub fn category_icon(rule_id: &str) -> (&'static str, Hsla) {
         "xcode-archives" => ("swab/archive.svg", 0x6366F1),
         "package-caches" => ("swab/package.svg", 0x9B6BE8),
         "old-downloads" => ("swab/download.svg", 0xF07A3A),
+        "build-folders" => ("swab/folder-code.svg", 0x22A06B),
+        "app-data-caches" => ("swab/database.svg", 0x0EA5C6),
+        "tool-caches" => ("swab/wrench.svg", 0xC2860C),
+        "rust-toolchains" => ("swab/wrench.svg", 0xD9603B),
+        "simulators" => ("swab/smartphone.svg", 0x5B7CF0),
+        "vm-disks" => ("swab/hard-drive.svg", 0xE0526B),
+        "large-files" => ("swab/file-box.svg", 0xB565D9),
         _ => ("swab/file.svg", 0x8A94A6),
     };
 

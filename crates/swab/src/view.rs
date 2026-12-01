@@ -19,7 +19,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div, img,
     list, px, relative,
 };
-use swab_core::catalog::{self, Action, Safety};
+use swab_core::catalog::{self, Action, Rule, Safety};
 use swab_core::clean::{Progress as CleanProgress, clean_with, system_effects};
 use swab_core::disk::{self, Space};
 use swab_core::scan::{Event, THREADS, scan_with};
@@ -855,15 +855,8 @@ impl Swab {
             return;
         }
 
-        let (mut deleted, mut trashed) = (0, 0);
-        for (rule, _) in self.scan.selected() {
-            match rule.action {
-                Action::Delete | Action::Command(_) => deleted += 1,
-                Action::Trash => trashed += 1,
-            }
-        }
         let total = format::bytes(self.scan.selected_size());
-        let description = cleanup_summary(deleted, trashed);
+        let description = confirmation_text(&self.scan);
 
         let this = cx.entity().downgrade();
         self.confirming = true;
@@ -1635,13 +1628,7 @@ impl Swab {
             .modified
             .map(|modified| format!("used {}", format::age(modified, SystemTime::now())))
             .unwrap_or_default();
-        let status = if item.in_use {
-            Some(format!("{name} is open: quit it to clean this"))
-        } else if item.manual {
-            Some("Comes back only if you reinstall it".to_string())
-        } else {
-            None
-        };
+        let status = item_status(&category.rule, item, &name);
         let has_status = status.is_some();
         let age_right = item
             .modified
@@ -2605,6 +2592,43 @@ pub(crate) fn selected_text(count: usize, size: u64) -> String {
             format::bytes(size)
         )
     }
+}
+
+pub(crate) fn item_status(rule: &Rule, item: &Item, name: &str) -> Option<String> {
+    let status = if item.being_built {
+        "Built in the last 15 minutes: wait for the build to finish".to_string()
+    } else if item.in_use && rule.per_app {
+        format!("{name} is open: quit it to clean this")
+    } else if item.in_use {
+        "Its app is open: quit it to clean this".to_string()
+    } else if item.slow {
+        "Large to download again".to_string()
+    } else if item.manual {
+        "Comes back only if you reinstall it".to_string()
+    } else {
+        return None;
+    };
+
+    Some(status)
+}
+
+pub(crate) fn confirmation_text(scan: &Scan) -> String {
+    let (mut deleted, mut trashed) = (0, 0);
+    for (rule, _) in scan.selected() {
+        match rule.action {
+            Action::Delete | Action::Command(_) => deleted += 1,
+            Action::Trash => trashed += 1,
+        }
+    }
+
+    let mut text = cleanup_summary(deleted, trashed);
+    if scan.selected().any(|(rule, _)| rule.id == "vm-disks") {
+        text.push_str(
+            " Everything inside the virtual machine disks is lost: images, containers, volumes.",
+        );
+    }
+
+    text
 }
 
 pub(crate) fn cleanup_summary(deleted: usize, trashed: usize) -> String {

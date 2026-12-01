@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{TestAppContext, VisualTestContext};
-use swab_core::catalog::{Action, Mode, Rule, Safety};
+use swab_core::catalog::{Action, Mode, Rule, Safety, Tool};
 use swab_core::{Category, Item, Scan};
 
 use super::*;
@@ -614,6 +614,55 @@ fn a_demo_clean_up_only_runs_on_a_temporary_home() {
     assert!(!demo_home_allowed(Path::new("/Users/someone")));
     if let Some(home) = std::env::var_os("HOME") {
         assert!(!demo_home_allowed(Path::new(&home)));
+    }
+}
+
+#[test]
+fn new_categories_say_why_a_line_waits_and_warn_before_a_disk_goes() {
+    let mut build = category(Safety::Review, Action::Delete, &[10, 20]);
+    build.items[0].being_built = true;
+    build.items[0].in_use = true;
+    build.items[1].slow = true;
+    assert_eq!(
+        item_status(&build.rule, &build.items[0], "kerno · Rust build").as_deref(),
+        Some("Built in the last 15 minutes: wait for the build to finish")
+    );
+    assert_eq!(
+        item_status(&build.rule, &build.items[1], "huggingface").as_deref(),
+        Some("Large to download again")
+    );
+
+    let mut disks = category(Safety::Review, Action::Delete, &[30]);
+    disks.rule.id = "vm-disks";
+    disks.items[0].in_use = true;
+    assert_eq!(
+        item_status(&disks.rule, &disks.items[0], "Docker Desktop").as_deref(),
+        Some("Its app is open: quit it to clean this")
+    );
+
+    disks.items[0].in_use = false;
+    disks.items[0].selected = true;
+    let mut simulators = category(Safety::Review, Action::Command(Tool::Simulator), &[40]);
+    simulators.items[0].selected = true;
+    let scan = Scan {
+        categories: vec![disks, simulators],
+    };
+    assert_eq!(
+        confirmation_text(&scan),
+        "2 items will be deleted permanently and cannot be recovered. \
+         Everything inside the virtual machine disks is lost: images, containers, volumes."
+    );
+
+    for id in [
+        "build-folders",
+        "app-data-caches",
+        "tool-caches",
+        "rust-toolchains",
+        "simulators",
+        "vm-disks",
+        "large-files",
+    ] {
+        assert_ne!(brand::category_icon(id).0, "swab/file.svg", "{id}");
     }
 }
 
